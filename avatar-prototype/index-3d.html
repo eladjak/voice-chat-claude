@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude Avatar 3D — אלעד</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Heebo', system-ui, 'Segoe UI', sans-serif;
+      background: #0b0b0f;
+      color: #fafafa;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .app { width: 100%; max-width: 720px; display: grid; gap: 16px; }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+    .sub { color: #a1a1aa; font-size: 12px; margin-top: 2px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .stage {
+      background: radial-gradient(130% 80% at 50% 20%, #1a1a22 0%, #0e0e14 60%, #070708 100%);
+      border: 1px solid #27272a; border-radius: 20px;
+      height: 480px; position: relative; overflow: hidden;
+      transition: box-shadow .25s ease;
+    }
+    #avatarContainer { width: 100%; height: 100%; }
+    #avatarContainer canvas { display: block; width: 100% !important; height: 100% !important; }
+
+    .status {
+      position: absolute; top: 12px; right: 12px;
+      font-size: 11px; color: #a1a1aa;
+      background: rgba(0,0,0,.4); padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #27272a; z-index: 10;
+      display: flex; align-items: center; gap: 6px;
+      transition: all .25s ease;
+    }
+    .status.ok { color: #10b981; border-color: #065f46; }
+    .status.warn { color: #f59e0b; border-color: #78350f; }
+    .status.err { color: #ef4444; border-color: #7f1d1d; }
+    .status.rec { color: #fafafa; border-color: #e11d74; background: #e11d74; animation: pulse-rec 1.1s ease-in-out infinite; }
+    .status.processing { color: #60a5fa; border-color: #1d4ed8; background: #172554; }
+    .status.sending { color: #a78bfa; border-color: #5b21b6; background: #1e1b4b; }
+    .status.speaking { color: #10b981; border-color: #047857; background: #022c22; }
+    .status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status.rec .dot { animation: blink 0.6s ease-in-out infinite; }
+    .status.processing .dot, .status.sending .dot { animation: spin 1s linear infinite; box-shadow: 0 0 0 2px transparent; }
+    @keyframes pulse-rec { 0%,100%{ box-shadow: 0 0 0 0 rgba(225,29,116,.6);} 50%{ box-shadow: 0 0 0 8px rgba(225,29,116,0);} }
+    @keyframes blink { 0%,100%{ opacity: 1;} 50%{ opacity: 0.3;} }
+    @keyframes spin { 0%{ transform: rotate(0deg);} 100%{ transform: rotate(360deg);} }
+
+    .waveform {
+      display: none; position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%);
+      gap: 3px; align-items: flex-end; height: 28px; z-index: 10;
+    }
+    .waveform.active { display: flex; }
+    .waveform .bar {
+      width: 3px; background: #e11d74; border-radius: 2px;
+      animation: wave 1.1s ease-in-out infinite;
+    }
+    .waveform .bar:nth-child(1){ animation-delay: 0s; } .waveform .bar:nth-child(2){ animation-delay: .1s; }
+    .waveform .bar:nth-child(3){ animation-delay: .2s; } .waveform .bar:nth-child(4){ animation-delay: .3s; }
+    .waveform .bar:nth-child(5){ animation-delay: .4s; } .waveform .bar:nth-child(6){ animation-delay: .5s; }
+    .waveform .bar:nth-child(7){ animation-delay: .4s; } .waveform .bar:nth-child(8){ animation-delay: .3s; }
+    .waveform .bar:nth-child(9){ animation-delay: .2s; }
+    @keyframes wave { 0%,100%{ height: 4px; } 50%{ height: 26px; } }
+
+    /* Voice picker */
+    .voice-picker {
+      display: inline-flex; gap: 4px; padding: 4px; border: 1px solid #27272a;
+      border-radius: 10px; background: #16161d; font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .voice-picker button {
+      padding: 6px 10px; background: transparent; color: #a1a1aa; border-radius: 6px;
+      font-size: 12px; font-weight: 500;
+    }
+    .voice-picker button.active { background: #e11d74; color: white; }
+    .voice-picker button:hover:not(.active) { background: #27272a; color: #fafafa; }
+
+    .terminal-badge {
+      position: absolute; top: 12px; left: 12px;
+      font-size: 11px; color: #a1a1aa;
+      background: rgba(0,0,0,.4); padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #27272a; z-index: 10;
+    }
+    .terminal-badge.connected { color: #10b981; border-color: #065f46; }
+
+    .mode-badge {
+      position: absolute; bottom: 12px; right: 12px;
+      font-size: 11px; color: #e11d74;
+      background: rgba(0,0,0,.5); padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #e11d74; z-index: 10;
+    }
+
+    .loading {
+      position: absolute; inset: 0;
+      display: grid; place-items: center;
+      font-size: 14px; color: #a1a1aa;
+      background: rgba(11,11,15,.6);
+      z-index: 5;
+    }
+    .loading.hidden { display: none; }
+
+    form { display: flex; gap: 8px; }
+    input[type=text] {
+      flex: 1; padding: 14px 16px; background: #16161d;
+      border: 1px solid #27272a; color: #fafafa; border-radius: 12px;
+      font-size: 15px; outline: none; font-family: inherit; direction: rtl;
+    }
+    input[type=text]:focus { border-color: #e11d74; }
+    button {
+      padding: 14px 18px; border-radius: 12px; border: 0;
+      background: #e11d74; color: white; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: transform .08s ease, background .15s ease;
+      font-family: inherit;
+    }
+    button:hover { background: #be185d; }
+    button:active { transform: scale(.97); }
+    button.secondary { background: #27272a; color: #fafafa; }
+    button.secondary:hover { background: #3f3f46; }
+    button.mic.rec { background: #ef4444; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+
+    .log {
+      background: #0e0e14; border: 1px solid #27272a; border-radius: 12px;
+      padding: 12px 14px; font-size: 13px; color: #d4d4d8;
+      min-height: 80px; white-space: pre-wrap; max-height: 240px; overflow-y: auto;
+    }
+    .log .user { color: #60a5fa; font-weight: 600; }
+    .log .terminal { color: #a78bfa; font-weight: 600; }
+    .log .assistant { color: #10b981; font-weight: 600; }
+    .log .meta { color: #71717a; font-size: 11px; }
+    .log > div { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed #27272a; }
+    .log > div:last-child { border-bottom: 0; }
+
+    .toggle-row { font-size: 12px; color: #a1a1aa; }
+    label.toggle {
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      padding: 6px 10px; border: 1px solid #27272a; border-radius: 8px;
+    }
+    label.toggle input { margin: 0; }
+
+    .link-row { font-size: 12px; color: #a1a1aa; text-align: center; }
+    .link-row a { color: #e11d74; text-decoration: none; }
+    .link-row a:hover { text-decoration: underline; }
+
+    /* Visible keyboard focus ring for a11y (never remove outline silently) */
+    button:focus-visible, input:focus-visible, select:focus-visible,
+    label.toggle:focus-within, .voice-picker button:focus-visible {
+      outline: 2px solid #e11d74; outline-offset: 2px;
+    }
+    /* Screen-reader-only utility */
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+
+    /* Live captions of what the avatar is currently speaking (a11y + clarity) */
+    .captions {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      max-width: 90%; padding: 8px 16px; border-radius: 12px; z-index: 10;
+      background: rgba(0,0,0,.7); color: #fafafa; font-size: 14px; line-height: 1.5;
+      text-align: center; border: 1px solid #e11d74; opacity: 0; transition: opacity .2s ease;
+      pointer-events: none;
+    }
+    .captions.show { opacity: 1; }
+
+    /* Mobile / responsive — fixed 720px layout broke on phones */
+    @media (max-width: 640px) {
+      body { padding: 12px; }
+      .stage { height: 60vh; min-height: 320px; }
+      form { flex-wrap: wrap; }
+      form input[type=text] { order: -1; flex-basis: 100%; }
+      form button { flex: 1; min-width: 0; padding: 12px 10px; font-size: 13px; }
+      .voice-picker { width: 100%; justify-content: center; }
+      h1 { font-size: 16px; }
+      .row { gap: 6px; }
+      select { font-size: 12px; }
+    }
+
+    /* Respect reduced-motion: kill decorative loops, keep state legible */
+    @media (prefers-reduced-motion: reduce) {
+      .status.rec, .status.rec .dot, .status.processing .dot, .status.sending .dot,
+      .waveform .bar { animation: none !important; }
+      .waveform .bar { height: 14px; }
+      button { transition: none; }
+    }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800&display=swap" rel="stylesheet">
+  <!-- TalkingHead uses Three.js as an ES module via import map -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js/+esm",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.4/modules/talkinghead.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="row" style="justify-content: space-between;">
+        <div>
+          <h1>Claude Avatar 3D <span style="color:#e11d74">·</span> אלעד</h1>
+          <div class="sub" id="modeLabel">טוען מודל תלת־מימד…</div>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="terminalToggle" checked />
+            <span>עקוב אחרי טרמינל Claude Code</span>
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage">
+      <div class="terminal-badge" id="termBadge">טרמינל: ממתין</div>
+      <div class="status" id="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="statusText">ממתין</span></div>
+      <div class="mode-badge" aria-hidden="true">3D · TalkingHead</div>
+      <div class="captions" id="captions" aria-live="polite" aria-atomic="true"></div>
+      <div class="waveform" id="waveform">
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div>
+      </div>
+      <div class="loading" id="loading">טוען דמות תלת־מימד…<br><span class="sub">RPM + TalkingHead.js</span></div>
+      <div id="avatarContainer"></div>
+    </div>
+
+    <form id="chatForm">
+      <button type="button" class="mic" id="micBtn" title="לחץ-לדבר (Whisper)" aria-label="הקלט הודעה קולית">🎙 דבר</button>
+      <input id="textIn" type="text" placeholder="כתוב משהו לקלוד..." autocomplete="off" aria-label="הקלד הודעה לקלוד" />
+      <button type="submit" id="sendBtn" aria-label="שלח הודעה">שלח</button>
+      <button type="button" class="secondary" id="stopBtn" title="עצור דיבור (Esc)" aria-label="עצור דיבור">⏸ עצור</button>
+      <button type="button" class="secondary" id="clearBtn" title="שיחה חדשה — מנקה לוג והיסטוריה" aria-label="שיחה חדשה">נקה</button>
+    </form>
+
+    <div class="row" style="justify-content: space-between; font-size: 12px; color: #a1a1aa;">
+      <label class="toggle" title="השתק קול — הטקסט עדיין מוצג">
+        <input type="checkbox" id="muteToggle" />
+        <span>🔇 השתק קול</span>
+      </label>
+      <label for="speedRange" style="display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;">
+        מהירות דיבור: <output id="speedVal">1.0×</output>
+        <input type="range" id="speedRange" min="0.7" max="1.4" step="0.1" value="1" style="accent-color:#e11d74;width:120px" aria-label="מהירות דיבור" />
+      </label>
+    </div>
+
+    <div class="row" style="justify-content: space-between; font-size: 12px; color: #a1a1aa;">
+      <label for="micDevice">מיקרופון:</label>
+      <select id="micDevice" style="flex:1;padding:8px 10px;background:#16161d;border:1px solid #27272a;color:#fafafa;border-radius:8px;font-family:inherit;direction:ltr;">
+        <option value="">ברירת מחדל של הדפדפן</option>
+      </select>
+      <button type="button" class="secondary" id="testMicBtn" title="בדיקת רמת מיקרופון 3 שניות">🎚 בדוק</button>
+    </div>
+
+    <div class="row" style="justify-content: space-between; font-size: 12px; color: #a1a1aa;">
+      <label for="avatarSelect">אוואטר:</label>
+      <select id="avatarSelect" style="flex:1;padding:8px 10px;background:#16161d;border:1px solid #27272a;color:#fafafa;border-radius:8px;font-family:inherit;direction:ltr;">
+        <option value="brunette.glb" data-body="F">Brunette (אישה · מאומת ✓)</option>
+        <option value="brunette-t.glb" data-body="F">Brunette-T (אישה · דקה יותר)</option>
+        <option value="avatarsdk.glb" data-body="M">AvatarSDK (גבר · realistic · 12MB)</option>
+        <option value="avaturn.glb" data-body="M">Avaturn (גבר · מודרני · 14MB)</option>
+        <option value="mpfb.glb" data-body="M" disabled>MPFB (גבר · MakeHuman · 36MB — לא נתמך)</option>
+        <option value="vroid.glb" data-body="F" disabled>VRoid (אנימה · דורש Meshopt decoder — לא נתמך כרגע)</option>
+      </select>
+      <button type="button" class="secondary" id="reloadAvatarBtn" title="טען מחדש דמות">↻ החלף</button>
+    </div>
+
+    <div class="row" style="justify-content: space-between; align-items: flex-start; font-size: 12px; color: #a1a1aa;">
+      <label style="padding-top: 6px">קול:</label>
+      <select id="voiceSelect" style="flex:1;padding:8px 10px;background:#16161d;border:1px solid #27272a;color:#fafafa;border-radius:8px;font-family:inherit;direction:ltr;">
+        <optgroup label="⭐ מועדפים (עברית מאומתת)">
+          <option value="Orus">Orus · גברי · סמכותי</option>
+          <option value="Rasalgethi">Rasalgethi · גברי · אינפורמטיבי</option>
+          <option value="Charon">Charon · גברי · אינפורמטיבי (קאמי)</option>
+          <option value="Achernar">Achernar · נשי · רך (קיילי)</option>
+        </optgroup>
+        <optgroup label="גברים · Gemini (לא נבדקו עברית — ייפול ל-ElevenLabs אם ייכשל)">
+          <option value="Puck">Puck · שמח ונמרץ</option>
+          <option value="Fenrir">Fenrir · נרגש</option>
+          <option value="Algenib">Algenib · צרוד</option>
+          <option value="Iapetus">Iapetus · צלול</option>
+          <option value="Enceladus">Enceladus · נשימתי</option>
+          <option value="Umbriel">Umbriel · רגוע</option>
+          <option value="Alnilam">Alnilam · נחוש</option>
+          <option value="Schedar">Schedar · אחיד</option>
+          <option value="Achird">Achird · ידידותי</option>
+          <option value="Zubenelgenubi">Zubenelgenubi · מזדמן</option>
+          <option value="Sadachbia">Sadachbia · תוסס</option>
+          <option value="Sadaltager">Sadaltager · יודע דבר</option>
+          <option value="Algieba">Algieba · חלק</option>
+        </optgroup>
+        <optgroup label="נשים · Gemini (לא נבדקו עברית — ייפול ל-ElevenLabs אם ייכשל)">
+          <option value="Zephyr">Zephyr · בהיר</option>
+          <option value="Kore">Kore · יציב</option>
+          <option value="Sulafat">Sulafat · חם</option>
+          <option value="Leda">Leda · צעיר</option>
+          <option value="Aoede">Aoede · אוורירי</option>
+          <option value="Callirrhoe">Callirrhoe · זורם</option>
+          <option value="Autonoe">Autonoe · בהיר יותר</option>
+          <option value="Despina">Despina · חלק</option>
+          <option value="Erinome">Erinome · צלול</option>
+          <option value="Laomedeia">Laomedeia · שמחה</option>
+          <option value="Gacrux">Gacrux · בוגר</option>
+          <option value="Pulcherrima">Pulcherrima · תקיף</option>
+          <option value="Vindemiatrix">Vindemiatrix · עדין</option>
+        </optgroup>
+        <optgroup label="Fallback · ElevenLabs (תמיד עובד עברית)">
+          <option value="elevenlabs-sarah">Sarah · נשי (ElevenLabs multilingual)</option>
+        </optgroup>
+      </select>
+      <button type="button" class="secondary" id="previewVoiceBtn" title="בדוק קול">▶ דגום</button>
+    </div>
+
+    <div class="row" style="justify-content: space-between; font-size: 12px; color: #a1a1aa;">
+      <div>קול:</div>
+      <div class="voice-picker" id="voicePicker">
+        <button data-voice="Puck" class="active">Puck · שמח</button>
+        <button data-voice="Orus">Orus · סמכותי</button>
+        <button data-voice="Rasalgethi">Rasalgethi · חכם</button>
+        <button data-voice="Algenib">Algenib · צרוד</button>
+        <button data-voice="Zephyr">Zephyr · בהיר ♀</button>
+        <button data-voice="Kore">Kore · יציב ♀</button>
+        <button data-voice="Sulafat">Sulafat · חם ♀</button>
+      </div>
+    </div>
+
+    <div class="log" id="log"></div>
+    <div class="sub" style="text-align:center;opacity:.6">
+      <strong>מצב הקשבה לטרמינל:</strong> כשפעיל, כל תשובה של Claude Code בטרמינל תושמע בקול Charon עם הנפשת פה 3D.
+    </div>
+    <div class="link-row">
+      גרסה אלטרנטיבית: <a href="/2d">SVG 2D</a>
+      · מודל: Ready Player Me (.glb)
+      · ספרייה: <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noopener">TalkingHead.js</a>
+    </div>
+  </div>
+
+  <script type="module">
+    import { TalkingHead } from 'talkinghead'
+
+    const $ = (id) => document.getElementById(id)
+    const log = $('log')
+    const statusEl = $('status')
+    const termBadge = $('termBadge')
+    const modeLabel = $('modeLabel')
+    const loadingEl = $('loading')
+    const terminalToggle = $('terminalToggle')
+
+    let head = null
+    let mediaRecorder = null
+    let recordedChunks = []
+    let micStream = null
+    let audioCtx = null
+    let speakTimeoutId = null
+
+    // Per-browser session id so the server keeps conversation memory across turns.
+    let sessionId = localStorage.getItem('avatar_session_id')
+    if (!sessionId) {
+      sessionId = (crypto.randomUUID?.() || ('s_' + Date.now() + '_' + Math.random().toString(36).slice(2)))
+      localStorage.setItem('avatar_session_id', sessionId)
+    }
+
+    // Playback settings: mute (text-only) + speech rate. Persisted.
+    let muted = localStorage.getItem('avatar_muted') === '1'
+    let speechRate = parseFloat(localStorage.getItem('avatar_rate') || '1') || 1
+
+    // Live captions of the current spoken reply (a11y + clarity).
+    const captionsEl = $('captions')
+    function showCaptions(text) {
+      if (!captionsEl) return
+      captionsEl.textContent = text
+      captionsEl.classList.toggle('show', Boolean(text))
+    }
+    function clearCaptions() { if (captionsEl) { captionsEl.classList.remove('show'); captionsEl.textContent = '' } }
+
+    function addLog(role, text, meta) {
+      const line = document.createElement('div')
+      const labels = { user: 'אתה', terminal: 'טרמינל', assistant: 'קלוד' }
+      line.innerHTML = `<span class="${role}">${labels[role] || role}:</span> ${escapeHtml(text)}` +
+        (meta ? `<div class="meta">${escapeHtml(meta)}</div>` : '')
+      log.appendChild(line)
+      log.scrollTop = log.scrollHeight
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+    }
+    function setStatus(text, cls = '') {
+      $('statusText').textContent = text
+      statusEl.className = 'status ' + cls
+    }
+    function showWaveform(show) {
+      $('waveform').classList.toggle('active', Boolean(show))
+    }
+
+    // Audio chimes — subtle feedback cues
+    function playChime(freq = 880, dur = 0.1) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+        if (audioCtx.state === 'suspended') audioCtx.resume()
+        const o = audioCtx.createOscillator()
+        const g = audioCtx.createGain()
+        o.type = 'sine'; o.frequency.value = freq
+        g.gain.setValueAtTime(0, audioCtx.currentTime)
+        g.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 0.01)
+        g.gain.linearRampToValueAtTime(0, audioCtx.currentTime + dur)
+        o.connect(g); g.connect(audioCtx.destination)
+        o.start(); o.stop(audioCtx.currentTime + dur)
+      } catch (_) {}
+    }
+    function flashStage(color) {
+      const stage = document.querySelector('.stage')
+      if (!stage) return
+      const prev = stage.style.boxShadow
+      stage.style.boxShadow = `0 0 0 3px ${color}, 0 0 40px ${color}55 inset`
+      setTimeout(() => { stage.style.boxShadow = prev }, 600)
+    }
+    function showTranscriptToast(text) {
+      let toast = document.getElementById('transcriptToast')
+      if (!toast) {
+        toast = document.createElement('div')
+        toast.id = 'transcriptToast'
+        toast.style.cssText = 'position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:9999;background:#10b981;color:#fff;padding:14px 22px;border-radius:14px;font-size:15px;font-weight:600;max-width:90%;box-shadow:0 8px 32px #10b98166;transition:opacity .3s;direction:rtl;text-align:right;'
+        document.body.appendChild(toast)
+      }
+      toast.innerHTML = `<span style="opacity:.9;font-size:12px">✓ נשלח לקלוד:</span><br>${escapeHtml(text)}`
+      toast.style.opacity = '1'
+      clearTimeout(showTranscriptToast._t)
+      showTranscriptToast._t = setTimeout(() => { toast.style.opacity = '0' }, 3200)
+    }
+
+    // Big obvious toast telling Elad the transcript is now on the clipboard + paste-ready.
+    // Includes button to AUTO-PASTE into focused window via PowerShell SendKeys after 3s countdown.
+    function showTerminalPasteToast(text) {
+      let t = document.getElementById('termPasteToast')
+      if (!t) {
+        t = document.createElement('div')
+        t.id = 'termPasteToast'
+        t.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9999;background:linear-gradient(135deg,#e11d74,#be185d);color:#fff;padding:16px 24px;border-radius:16px;font-size:14px;font-weight:600;max-width:90%;box-shadow:0 10px 40px #e11d7455;transition:all .3s;direction:rtl;text-align:right;cursor:default;min-width:320px;'
+        document.body.appendChild(t)
+      }
+      t.innerHTML = `
+        <div style="font-size:12px;opacity:.9">📋 הועתק ל-clipboard:</div>
+        <div style="margin-top:6px;padding:8px 12px;background:rgba(255,255,255,.15);border-radius:10px;font-weight:500;">${escapeHtml(text.slice(0, 120))}${text.length > 120 ? '…' : ''}</div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="autoPasteBtn" style="flex:1;min-width:120px;padding:10px 14px;background:#fff;color:#be185d;border:0;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit">📨 שלח לטרמינל (3ש)</button>
+          <button id="dismissTermToast" style="padding:10px 14px;background:rgba(0,0,0,.25);color:#fff;border:0;border-radius:10px;font-weight:600;font-size:13px;cursor:pointer;font-family:inherit">הסתר</button>
+        </div>
+        <div style="margin-top:8px;font-size:11px;opacity:.9">או ידני: Alt+Tab ל-Claude Code → Ctrl+V → Enter</div>
+      `
+      t.style.opacity = '1'
+      t.style.transform = 'translateX(-50%) translateY(0)'
+      document.getElementById('dismissTermToast').onclick = () => { t.style.opacity = '0' }
+      document.getElementById('autoPasteBtn').onclick = async () => {
+        const btn = document.getElementById('autoPasteBtn')
+        btn.disabled = true
+        for (let i = 3; i > 0; i--) {
+          btn.textContent = `⌛ ${i}… עבור לטרמינל`
+          await new Promise(r => setTimeout(r, 1000))
+        }
+        btn.textContent = '⚡ שולח…'
+        try {
+          await fetch('/api/paste-to-foreground', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ delayMs: 100, pressEnter: true }) })
+          btn.textContent = '✓ נשלח'
+          setTimeout(() => { t.style.opacity = '0' }, 1500)
+        } catch (e) {
+          btn.textContent = '❌ שגיאה'
+          btn.disabled = false
+        }
+      }
+      clearTimeout(showTerminalPasteToast._t)
+      showTerminalPasteToast._t = setTimeout(() => { t.style.opacity = '0' }, 15000)
+    }
+
+    // Voice picker state
+    let currentVoice = localStorage.getItem('avatar_voice') || 'Puck'
+    function setVoice(v) {
+      currentVoice = v
+      localStorage.setItem('avatar_voice', v)
+      document.querySelectorAll('#voicePicker button').forEach(b => {
+        b.classList.toggle('active', b.dataset.voice === v)
+      })
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      setVoice(currentVoice)
+      document.querySelectorAll('#voicePicker button').forEach(b => {
+        b.addEventListener('click', () => setVoice(b.dataset.voice))
+      })
+      // Mute + speed controls
+      const muteToggle = $('muteToggle')
+      const speedRange = $('speedRange')
+      const speedVal = $('speedVal')
+      if (muteToggle) {
+        muteToggle.checked = muted
+        muteToggle.addEventListener('change', () => {
+          muted = muteToggle.checked
+          localStorage.setItem('avatar_muted', muted ? '1' : '0')
+          if (muted) stopEverything()
+        })
+      }
+      if (speedRange && speedVal) {
+        speedRange.value = String(speechRate)
+        speedVal.textContent = speechRate.toFixed(1) + '×'
+        speedRange.addEventListener('input', () => {
+          speechRate = parseFloat(speedRange.value) || 1
+          speedVal.textContent = speechRate.toFixed(1) + '×'
+          localStorage.setItem('avatar_rate', String(speechRate))
+        })
+      }
+    })
+
+    async function initTalkingHead() {
+      try {
+        const container = $('avatarContainer')
+        head = new TalkingHead(container, {
+          // TalkingHead requires a ttsEndpoint for construction even if unused.
+          // We never call .speak() — only .speakAudio() with our own audio stream.
+          ttsEndpoint: 'https://example.com/unused-tts',
+          ttsApikey: 'unused',
+          cameraView: 'upper',
+          lightAmbientIntensity: 2.0,
+          lightDirectIntensity: 20,
+          modelRoot: 'Armature',
+          modelPixelRatio: 1,
+        })
+
+        // TalkingHead ships 6 demo avatars. models.readyplayer.me CDN was shut down Jan 31, 2026,
+        // so we use the library's own pre-baked .glb via jsdelivr CDN (CORS-open, reliable).
+        // Default to brunette (the only model in the @1.4 tag that's 100% verified).
+        // Skip vroid (needs meshopt decoder, unsupported by TalkingHead's internal GLTFLoader).
+        let savedAvatar = localStorage.getItem('avatar_glb') || 'brunette.glb'
+        if (savedAvatar === 'vroid.glb' || savedAvatar === 'mpfb.glb') {
+          console.warn(`[avatar] ${savedAvatar} unsupported, falling back to brunette.glb`)
+          savedAvatar = 'brunette.glb'
+          localStorage.setItem('avatar_glb', savedAvatar)
+          localStorage.setItem('avatar_body', 'F')
+        }
+        const savedBody = localStorage.getItem('avatar_body') || 'F'
+        const avatarUrl = `/models/${savedAvatar}`
+
+        await head.showAvatar({
+          url: avatarUrl,
+          body: savedBody,
+          avatarMood: 'neutral',
+          lipsyncLang: 'en', // viseme mapping still works with Hebrew PCM audio
+        })
+
+        loadingEl.classList.add('hidden')
+        return true
+      } catch (e) {
+        console.error('TalkingHead init failed', e)
+        loadingEl.innerHTML = `שגיאה בטעינת הדמות:<br><span style="color:#ef4444">${escapeHtml(e.message || String(e))}</span>`
+        return false
+      }
+    }
+
+    async function init() {
+      try {
+        const res = await fetch('/api/health')
+        const h = await res.json()
+        modeLabel.textContent = `3D TalkingHead · voice: ${h.voice} · STT: ${h.stt || 'groq'}`
+        setStatus('טוען…', 'warn')
+        const ok = await initTalkingHead()
+        setStatus(ok ? 'מוכן' : 'שגיאת טעינה', ok ? 'ok' : 'err')
+        connectTerminalStream()
+      } catch (e) {
+        setStatus('health check failed', 'err')
+        console.error(e)
+      }
+    }
+
+    // Convert WAV/MP3 blob -> AudioBuffer via Web Audio
+    async function wavBlobToAudioBuffer(blob) {
+      const arrayBuffer = await blob.arrayBuffer()
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+      if (audioCtx.state === 'suspended') audioCtx.resume()
+      return await audioCtx.decodeAudioData(arrayBuffer)
+    }
+
+    // Feed audio into TalkingHead AND manually drive mouth morph target via amplitude.
+    // TalkingHead's built-in amplitude lipsync is weak without explicit visemes, so we
+    // also pulse the mouthOpen morph target ourselves while audio plays.
+    async function speakAudioOnHead(audioBuffer) {
+      if (!head) return
+      if (muted) { setStatus('🔇 מושתק — ראה טקסט', 'ok'); return }
+      // Build synthetic visemes by sampling audio RMS at 30Hz — TalkingHead accepts
+      // visemes+vtimes+vdurations arrays and animates the mouth along them.
+      const sr = audioBuffer.sampleRate
+      const data = audioBuffer.getChannelData(0)
+      const windowMs = 50   // one viseme per 50ms
+      const windowSamples = Math.floor(sr * windowMs / 1000)
+      const visemes = [], vtimes = [], vdurations = []
+      for (let i = 0; i < data.length; i += windowSamples) {
+        let sum = 0
+        const end = Math.min(i + windowSamples, data.length)
+        for (let j = i; j < end; j++) { const v = data[j]; sum += v * v }
+        const rms = Math.sqrt(sum / (end - i))
+        const openLevel = Math.min(1, rms * 8)
+        // Map amplitude to viseme: 'sil' quiet, 'aa' loud (mouth wide open)
+        const viseme = openLevel < 0.15 ? 'sil' : openLevel < 0.4 ? 'E' : openLevel < 0.7 ? 'aa' : 'O'
+        visemes.push(viseme)
+        vtimes.push(Math.floor(i / sr * 1000))
+        vdurations.push(windowMs)
+      }
+      console.log('[lipsync] built', visemes.length, 'visemes for', Math.round(audioBuffer.duration*1000), 'ms audio')
+      try {
+        head.speakAudio({ audio: audioBuffer, visemes, vtimes, vdurations })
+      } catch (e) { console.warn('speakAudio failed, retry without visemes', e); head.speakAudio({ audio: audioBuffer }) }
+    }
+
+    // Browser SpeechSynthesis fallback — free, instant, Hebrew. 3D lipsync is limited without AudioBuffer,
+    // so we inform the user this path runs without synced mouth animation.
+    function browserSpeak(text) {
+      return new Promise((resolve) => {
+        if (muted) { setStatus('🔇 מושתק — ראה טקסט', 'ok'); return resolve() }
+        try {
+          const u = new SpeechSynthesisUtterance(text)
+          u.lang = 'he-IL'
+          u.rate = speechRate
+          u.pitch = 1.0
+          const voices = window.speechSynthesis.getVoices()
+          const heVoice = voices.find(v => v.lang === 'he-IL') || voices.find(v => v.lang.startsWith('he'))
+          if (heVoice) u.voice = heVoice
+          u.onstart = () => { setStatus('מדבר (Web Speech · ללא lipsync)', 'speaking') }
+          u.onend = () => { setStatus('מוכן', 'ok'); resolve() }
+          u.onerror = () => { setStatus('שגיאת Web Speech', 'err'); resolve() }
+          window.speechSynthesis.cancel()
+          window.speechSynthesis.speak(u)
+        } catch (e) { setStatus('שגיאת קול', 'err'); resolve() }
+      })
+    }
+
+    async function speakText(text) {
+      try {
+        setStatus('מכין קול Gemini…', 'sending')
+        const r = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text, voice: currentVoice })
+        })
+        if (!r.ok) {
+          console.warn('Gemini TTS failed', r.status, 'falling back to Web Speech')
+          setStatus('Gemini במכסה · fallback Web Speech', 'warn')
+          return browserSpeak(text)
+        }
+        const blob = await r.blob()
+        if (blob.size < 200) {
+          console.warn('Gemini TTS returned empty; fallback')
+          return browserSpeak(text)
+        }
+        const audioBuffer = await wavBlobToAudioBuffer(blob)
+        setStatus('מדבר (Gemini · ' + currentVoice + ')…', 'speaking')
+        showCaptions(text)
+        await speakAudioOnHead(audioBuffer)
+        if (speakTimeoutId) clearTimeout(speakTimeoutId)
+        speakTimeoutId = setTimeout(() => { setStatus('מוכן', 'ok'); clearCaptions() }, (audioBuffer.duration * 1000) + 300)
+      } catch (e) {
+        console.warn('speak failed', e)
+        return browserSpeak(text)
+      }
+    }
+
+    // SSE: receive Claude Code terminal responses
+    let eventSource = null
+    function connectTerminalStream() {
+      if (!terminalToggle.checked) return
+      if (eventSource) try { eventSource.close() } catch(_) {}
+      eventSource = new EventSource('/api/terminal/events')
+      eventSource.onopen = () => { termBadge.textContent = 'טרמינל: מחובר'; termBadge.classList.add('connected') }
+      eventSource.onerror = () => { termBadge.textContent = 'טרמינל: מנותק'; termBadge.classList.remove('connected') }
+      eventSource.addEventListener('assistant-response', async (ev) => {
+        try {
+          const data = JSON.parse(ev.data)
+          const text = data.text || ''
+          const sessionId = (data.session_id || '').slice(0, 8)
+          if (!text) return
+          addLog('terminal', text, `session=${sessionId}`)
+          await speakText(text)
+        } catch (e) { console.warn('sse parse', e) }
+      })
+      eventSource.addEventListener('user-prompt', (ev) => {
+        try {
+          const data = JSON.parse(ev.data)
+          const text = data.text || ''
+          const sessionId = (data.session_id || '').slice(0, 8)
+          if (text) addLog('user', text, `from terminal · ${sessionId}`)
+        } catch(_) {}
+      })
+    }
+    terminalToggle.addEventListener('change', () => {
+      if (!terminalToggle.checked && eventSource) {
+        eventSource.close()
+        termBadge.textContent = 'טרמינל: כבוי'
+        termBadge.classList.remove('connected')
+      } else connectTerminalStream()
+    })
+
+    // Stop all speech + cancel ongoing operations
+    let abortChatController = null
+    function stopEverything() {
+      let stopped = []
+      // Stop TalkingHead speakAudio playback (library exposes stopSpeaking)
+      try {
+        if (head && typeof head.stopSpeaking === 'function') {
+          head.stopSpeaking()
+          stopped.push('audio')
+        }
+      } catch(_) {}
+      // Stop Web Speech synthesis
+      try { if (window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); stopped.push('web-speech') } } catch(_) {}
+      // Stop recording
+      if (mediaRecorder && mediaRecorder.state === 'recording') { try { mediaRecorder.stop(); stopped.push('recording') } catch(_) {} }
+      // Cancel pending chat
+      if (abortChatController) { try { abortChatController.abort(); stopped.push('chat-request'); abortChatController = null } catch(_) {} }
+      // Clear any pending status transition
+      if (speakTimeoutId) { clearTimeout(speakTimeoutId); speakTimeoutId = null }
+      showWaveform(false)
+      clearCaptions()
+      if (stopped.length) { setStatus('נעצר: ' + stopped.join(', '), 'warn'); addLog('assistant', '⏸ נעצר ידנית', stopped.join(' + ')) }
+      else setStatus('מוכן', 'ok')
+    }
+    $('stopBtn').addEventListener('click', stopEverything)
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopEverything() })
+
+    $('chatForm').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const text = $('textIn').value.trim()
+      if (!text) return
+      $('textIn').value = ''
+      addLog('user', text)
+      setStatus('שולח לקלוד…', 'sending')
+      try {
+        abortChatController = new AbortController()
+        const r = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text, voice: currentVoice, session_id: sessionId }),
+          signal: abortChatController.signal
+        })
+        const data = await r.json()
+        if (!r.ok) throw new Error(data.error || 'chat error')
+        addLog('assistant', data.reply_text, `avatar=3d voice=${data.voice || currentVoice} · זיכרון=${data.history_len || 0}`)
+        showCaptions(data.reply_text)
+        if (muted) {
+          setStatus('🔇 מושתק — ראה טקסט', 'ok'); clearCaptions()
+        } else if (data.audio_url) {
+          // Check audio size first — Gemini sometimes returns near-empty files
+          const audioResp = await fetch(data.audio_url)
+          const blob = await audioResp.blob()
+          if (blob.size < 200) {
+            setStatus('Gemini במכסה · fallback Web Speech', 'warn')
+            await browserSpeak(data.reply_text)
+            clearCaptions()
+          } else {
+            const audioBuffer = await wavBlobToAudioBuffer(blob)
+            setStatus('מדבר (' + (data.voice || currentVoice) + ')…', 'speaking')
+            await speakAudioOnHead(audioBuffer)
+            if (speakTimeoutId) clearTimeout(speakTimeoutId)
+            speakTimeoutId = setTimeout(() => { setStatus('מוכן', 'ok'); clearCaptions() }, (audioBuffer.duration * 1000) + 300)
+          }
+        } else {
+          // No audio URL — fallback to Web Speech
+          await browserSpeak(data.reply_text)
+          clearCaptions()
+        }
+      } catch (err) {
+        if (err.name === 'AbortError') return  // user stopped; status already set
+        setStatus('שגיאה: ' + err.message, 'err')
+        addLog('assistant', '(שגיאה: ' + err.message + ')')
+      } finally {
+        abortChatController = null
+      }
+    })
+
+    $('clearBtn').addEventListener('click', async () => {
+      log.innerHTML = ''
+      clearCaptions()
+      // Reset server-side conversation memory so the next turn starts fresh.
+      try {
+        await fetch('/api/chat/reset', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ session_id: sessionId }) })
+        setStatus('שיחה חדשה — הזיכרון נוקה', 'ok')
+      } catch (_) { setStatus('לוג נוקה (איפוס זיכרון נכשל)', 'warn') }
+    })
+
+    // ========== BIG RECORDING OVERLAY + LIVE TRANSCRIPTION ==========
+    // Builds an impossible-to-miss modal during recording. Shows: pulsing red dot,
+    // duration timer, live amplitude meter, interim transcription (via Web Speech API),
+    // and a giant STOP button. Clicking anywhere on the overlay also stops.
+    let recOverlayEl = null
+    let recStartTs = 0
+    let recTimerInterval = null
+    let recAmplitudeRaf = null
+    let recLiveTranscript = ''
+    let webSpeechRecog = null
+
+    function buildRecordingOverlay() {
+      if (recOverlayEl) return recOverlayEl
+      const o = document.createElement('div')
+      o.id = 'recOverlay'
+      o.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(225,29,116,.15);backdrop-filter:blur(8px);display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;font-family:Heebo,system-ui,sans-serif;direction:rtl;cursor:pointer;'
+      o.innerHTML = `
+        <div style="font-size:72px;color:#e11d74;animation:pulse-rec 1.1s ease-in-out infinite;line-height:1">●</div>
+        <div style="font-size:26px;font-weight:800;color:#fff;margin-top:8px">מקליט…</div>
+        <div id="recTimer" style="font-size:48px;font-weight:700;color:#fff;margin-top:8px;font-variant-numeric:tabular-nums">00:00</div>
+        <div id="recAmplitude" style="width:80%;max-width:420px;height:48px;margin-top:20px;display:flex;align-items:center;justify-content:center;gap:3px"></div>
+        <div id="recLiveText" style="margin-top:18px;max-width:680px;width:90%;min-height:56px;padding:16px 22px;background:rgba(0,0,0,.55);color:#fafafa;border-radius:16px;font-size:18px;font-weight:500;border:1px solid #e11d74;text-align:right;transition:opacity .2s"></div>
+        <div style="margin-top:18px;color:#fafafa;font-size:14px;opacity:.85">לחץ בכל מקום כדי לעצור ולשלוח · או Esc</div>
+        <button id="recBigStop" style="margin-top:16px;padding:18px 40px;font-size:20px;font-weight:700;background:#fff;color:#e11d74;border:0;border-radius:14px;cursor:pointer;font-family:inherit">⏹ עצור ושלח</button>
+      `
+      // Build amplitude bars
+      const amp = o.querySelector('#recAmplitude')
+      for (let i = 0; i < 32; i++) {
+        const b = document.createElement('div')
+        b.style.cssText = 'width:8px;background:#e11d74;border-radius:3px;height:4px;transition:height .08s ease'
+        amp.appendChild(b)
+      }
+      document.body.appendChild(o)
+      recOverlayEl = o
+      return o
+    }
+
+    function showRecOverlay(show) {
+      const o = buildRecordingOverlay()
+      o.style.display = show ? 'flex' : 'none'
+      if (show) {
+        recStartTs = Date.now()
+        const timerEl = o.querySelector('#recTimer')
+        timerEl.textContent = '00:00'
+        o.querySelector('#recLiveText').innerText = 'דבר… התמלול החי יופיע כאן'
+        o.querySelector('#recLiveText').style.opacity = '0.6'
+        recTimerInterval = setInterval(() => {
+          const sec = Math.floor((Date.now() - recStartTs) / 1000)
+          timerEl.textContent = `${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`
+        }, 200)
+      } else {
+        clearInterval(recTimerInterval); recTimerInterval = null
+        if (recAmplitudeRaf) { cancelAnimationFrame(recAmplitudeRaf); recAmplitudeRaf = null }
+      }
+    }
+
+    function setLiveTranscript(text, isFinal = false) {
+      const el = recOverlayEl?.querySelector('#recLiveText')
+      if (!el) return
+      if (text) {
+        el.innerText = text
+        el.style.opacity = isFinal ? '1' : '0.85'
+        el.style.borderColor = isFinal ? '#10b981' : '#e11d74'
+      }
+    }
+
+    function startAmplitudeMeter(stream) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+        if (audioCtx.state === 'suspended') audioCtx.resume()
+        const source = audioCtx.createMediaStreamSource(stream)
+        const analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 128
+        source.connect(analyser)
+        const data = new Uint8Array(analyser.frequencyBinCount)
+        const bars = recOverlayEl?.querySelectorAll('#recAmplitude > div') || []
+        const tick = () => {
+          analyser.getByteFrequencyData(data)
+          for (let i = 0; i < bars.length; i++) {
+            const v = data[Math.floor(i * data.length / bars.length)] / 255
+            bars[i].style.height = (4 + v * 44) + 'px'
+          }
+          recAmplitudeRaf = requestAnimationFrame(tick)
+        }
+        tick()
+      } catch (e) { console.warn('amplitude meter failed', e) }
+    }
+
+    // Web Speech disabled — it fights MediaRecorder for the mic. We rely on live amplitude
+    // meter + post-stop Groq Whisper for transcription. Keep stubs so other code doesn't break.
+    function startWebSpeechLive() {}
+    function stopWebSpeechLive() {}
+
+    // ========== MIC DEVICE PICKER ==========
+    // Elad has Voicemeeter + M-Audio + multiple virtual channels. Chrome's default
+    // often points to a silent virtual channel. We enumerate + let him pick.
+    async function populateMicDevices() {
+      try {
+        // Need at least one getUserMedia grant to get device labels
+        try { const s = await navigator.mediaDevices.getUserMedia({audio: true}); s.getTracks().forEach(t => t.stop()) } catch(_) {}
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const inputs = devices.filter(d => d.kind === 'audioinput')
+        const sel = document.getElementById('micDevice')
+        sel.innerHTML = '<option value="">ברירת מחדל של הדפדפן</option>'
+        for (const d of inputs) {
+          const opt = document.createElement('option')
+          opt.value = d.deviceId
+          opt.textContent = d.label || `Device ${d.deviceId.slice(0, 8)}`
+          sel.appendChild(opt)
+        }
+        const saved = localStorage.getItem('avatar_mic_device')
+        if (saved && inputs.some(d => d.deviceId === saved)) sel.value = saved
+        sel.addEventListener('change', () => localStorage.setItem('avatar_mic_device', sel.value))
+      } catch (e) { console.warn('populate mic devices failed', e) }
+    }
+    populateMicDevices()
+    navigator.mediaDevices.addEventListener?.('devicechange', populateMicDevices)
+
+    function getSelectedMicConstraints() {
+      const sel = document.getElementById('micDevice')
+      const id = sel?.value || ''
+      const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      if (id) audio.deviceId = { exact: id }
+      return { audio }
+    }
+
+    // Mic level test — grab stream for 3s, show peak amplitude, verify mic actually works
+    document.getElementById('testMicBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('testMicBtn')
+      btn.disabled = true
+      const orig = btn.textContent
+      try {
+        setStatus('🎚 בודק רמת מיקרופון 3 שניות — דבר עכשיו', 'processing')
+        const stream = await navigator.mediaDevices.getUserMedia(getSelectedMicConstraints())
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+        if (audioCtx.state === 'suspended') audioCtx.resume()
+        const src = audioCtx.createMediaStreamSource(stream)
+        const analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 256
+        src.connect(analyser)
+        const data = new Uint8Array(analyser.frequencyBinCount)
+        let peak = 0
+        const t0 = Date.now()
+        while (Date.now() - t0 < 3000) {
+          analyser.getByteTimeDomainData(data)
+          let max = 0
+          for (let i = 0; i < data.length; i++) max = Math.max(max, Math.abs(data[i] - 128))
+          peak = Math.max(peak, max)
+          btn.textContent = `🎚 ${Math.round((peak/128)*100)}%`
+          await new Promise(r => setTimeout(r, 50))
+        }
+        stream.getTracks().forEach(t => t.stop())
+        if (peak < 5) {
+          setStatus(`❌ המיקרופון שקט (peak=${peak}/128). תחליף מיקרופון או תבדוק הגדרות Voicemeeter/Windows.`, 'err')
+          playChime(220, 0.3)
+        } else if (peak < 20) {
+          setStatus(`⚠ מיקרופון חלש (peak=${peak}/128 · ${Math.round((peak/128)*100)}%). שקול להעלות gain.`, 'warn')
+        } else {
+          setStatus(`✓ מיקרופון עובד! peak=${peak}/128 · ${Math.round((peak/128)*100)}%`, 'ok')
+          playChime(1320, 0.1)
+        }
+      } catch (e) {
+        setStatus('שגיאת בדיקה: ' + e.message, 'err')
+      } finally {
+        btn.disabled = false; btn.textContent = orig
+      }
+    })
+
+    // ========== AVATAR RELOAD + VOICE PREVIEW ==========
+    document.getElementById('avatarSelect').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions[0]
+      localStorage.setItem('avatar_glb', opt.value)
+      localStorage.setItem('avatar_body', opt.dataset.body || 'M')
+    })
+    // Sync select to saved avatar on load. Default must match initTalkingHead's
+    // default (brunette.glb — the only @1.4 model that's 100% verified) so the
+    // dropdown reflects what's actually rendered on first run.
+    let savedAvatarSel = localStorage.getItem('avatar_glb') || 'brunette.glb'
+    if (savedAvatarSel === 'vroid.glb' || savedAvatarSel === 'mpfb.glb') savedAvatarSel = 'brunette.glb'
+    document.getElementById('avatarSelect').value = savedAvatarSel
+
+    document.getElementById('reloadAvatarBtn').addEventListener('click', async () => {
+      const sel = document.getElementById('avatarSelect')
+      const glb = sel.value
+      const body = sel.selectedOptions[0]?.dataset.body || 'M'
+      localStorage.setItem('avatar_glb', glb); localStorage.setItem('avatar_body', body)
+      const loading = document.getElementById('loading')
+      loading.classList.remove('hidden')
+      loading.innerHTML = `מחליף לדמות ${glb}…`
+      try {
+        await head.showAvatar({
+          url: `/models/${glb}`,
+          body, avatarMood: 'neutral', lipsyncLang: 'en'
+        })
+        loading.classList.add('hidden')
+        setStatus(`✓ נטען: ${glb}`, 'ok')
+      } catch (e) {
+        console.error('reload avatar failed', e)
+        loading.innerHTML = `שגיאה: ${e.message}<br><br>חוזר ל-brunette.glb…`
+        // Fallback to brunette on any error
+        try {
+          await head.showAvatar({ url: '/models/brunette.glb', body: 'F', avatarMood: 'neutral', lipsyncLang: 'en' })
+          localStorage.setItem('avatar_glb', 'brunette.glb'); localStorage.setItem('avatar_body', 'F')
+          sel.value = 'brunette.glb'
+          loading.classList.add('hidden')
+          setStatus('⚠ נפל ל-brunette (הדמות שבחרת אינה נתמכת)', 'warn')
+        } catch (e2) {
+          loading.innerHTML = `שגיאה כפולה: ${e2.message}`
+          setStatus('שגיאה כפולה בטעינת דמות', 'err')
+        }
+      }
+    })
+
+    // Sync voice picker (dropdown) with legacy button-picker
+    document.getElementById('voiceSelect').value = currentVoice
+    document.getElementById('voiceSelect').addEventListener('change', (e) => {
+      setVoice(e.target.value)
+    })
+
+    document.getElementById('previewVoiceBtn').addEventListener('click', async () => {
+      const voice = document.getElementById('voiceSelect').value
+      setStatus(`דגימת ${voice}…`, 'sending')
+      try {
+        const r = await fetch('/api/tts', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ text: 'שלום אלעד, אני מדבר איתך בקול ' + voice + '. מה דעתך?', voice }) })
+        if (!r.ok) throw new Error('preview failed')
+        const blob = await r.blob()
+        if (blob.size < 200) { setStatus('Gemini נכשל — fallback', 'warn'); return browserSpeak('דגימה בקול ' + voice) }
+        const ab = await wavBlobToAudioBuffer(blob)
+        setStatus(`מדבר (${voice})…`, 'speaking')
+        await speakAudioOnHead(ab)
+        setTimeout(() => setStatus('מוכן', 'ok'), ab.duration * 1000 + 300)
+      } catch (e) { setStatus('שגיאה: ' + e.message, 'err') }
+    })
+
+    // MediaRecorder-based mic → server-side Groq Whisper Turbo (Hebrew) with rich state indicators
+    let recStartedAt = 0
+    const MIN_REC_MS = 700  // ignore stop within first 700ms to avoid empty blobs
+    $('micBtn').addEventListener('click', async () => {
+      const btn = $('micBtn')
+      if (btn.classList.contains('rec')) {
+        const elapsed = Date.now() - recStartedAt
+        if (elapsed < MIN_REC_MS) {
+          console.log(`[mic] stop ignored — only ${elapsed}ms recorded (min ${MIN_REC_MS}ms)`)
+          setStatus(`המשך לדבר… (${elapsed}ms מתוך ${MIN_REC_MS}ms מינימום)`, 'rec')
+          return
+        }
+        console.log(`[mic] stopping after ${elapsed}ms, chunks=${recordedChunks.length}`)
+        setStatus('עוצר הקלטה…', 'sending')
+        btn.disabled = true
+        try { mediaRecorder?.stop() } catch(e) { console.error('[mic] stop failed', e) }
+        return
+      }
+      try {
+        setStatus('בודק מיקרופון…', 'processing')
+        const constraints = getSelectedMicConstraints()
+        console.log('[mic] requesting getUserMedia with', JSON.stringify(constraints))
+        micStream = await navigator.mediaDevices.getUserMedia(constraints)
+        const tracks = micStream.getTracks()
+        console.log('[mic] stream acquired, tracks:', tracks.length, 'label:', tracks[0]?.label)
+      } catch (e) {
+        setStatus('אין הרשאה או מיקרופון לא זמין: ' + e.message, 'err')
+        console.error(e); return
+      }
+      btn.classList.add('rec'); btn.textContent = '⏹ עצור'
+      setStatus('🔴 מקליט — דבר עכשיו', 'rec')
+      $('sendBtn').disabled = true  // prevent double-trigger confusion during recording
+      showWaveform(true)
+      showRecOverlay(true)
+      startAmplitudeMeter(micStream)
+      recLiveTranscript = ''
+      setLiveTranscript('🎙 מאזין… דבר עכשיו. התמלול יופיע אחרי שתעצור.', false)
+      recordedChunks = []
+      recStartedAt = Date.now()
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
+      console.log('[mic] starting MediaRecorder with mime=', mime)
+      mediaRecorder = new MediaRecorder(micStream, { mimeType: mime })
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) { recordedChunks.push(ev.data); console.log('[mic] chunk', ev.data.size, 'total', recordedChunks.length) }
+      }
+      mediaRecorder.onerror = (e) => { console.error('[mic] recorder error', e); setStatus('שגיאת recorder: ' + (e.error?.name || 'unknown'), 'err') }
+      mediaRecorder.onstop = async () => {
+        btn.classList.remove('rec'); btn.textContent = '🎙 דבר'; btn.disabled = false
+        $('sendBtn').disabled = false
+        showWaveform(false)
+        stopWebSpeechLive()
+        try { micStream.getTracks().forEach(t => t.stop()) } catch(_) {}
+        const blob = new Blob(recordedChunks, { type: mime })
+        const duration = Date.now() - recStartedAt
+        console.log(`[mic] onstop fired · blob.size=${blob.size} · chunks=${recordedChunks.length} · duration=${duration}ms`)
+        if (blob.size < 400) {
+          showRecOverlay(false)
+          setStatus(`❌ אין אודיו בהקלטה (${blob.size}B / ${duration}ms · ${recordedChunks.length} chunks). בדוק מיקרופון.`, 'err')
+          playChime(220, 0.2)
+          return
+        }
+        setStatus(`⬆ מעלה הקלטה (${(blob.size/1024).toFixed(0)} KB)…`, 'sending')
+        playChime(880, 0.08)  // audio cue: upload start
+        try {
+          const fd = new FormData()
+          fd.append('audio', blob, 'speech.webm')
+          fd.append('language', 'he')
+          const t0 = performance.now()
+          const r = await fetch('/api/transcribe', { method: 'POST', body: fd })
+          const data = await r.json()
+          const ms = Math.round(performance.now() - t0)
+          if (!r.ok) throw new Error(data.error || 'transcribe error')
+          const transcript = (data.text || '').trim()
+          if (!transcript) {
+            setStatus('❌ לא זוהה טקסט — נסה שוב', 'warn')
+            playChime(220, 0.2); flashStage('#ef4444')
+            return
+          }
+          // BIG visible confirmation of transcription success
+          playChime(1320, 0.06); playChime(1660, 0.08)
+          flashStage('#10b981')
+          setLiveTranscript(`✓ תומלל: ${transcript}`, true)
+          setTimeout(() => showRecOverlay(false), 900)
+          setStatus(`✓ תומלל ב-${ms}ms · "${transcript.slice(0, 40)}${transcript.length > 40 ? '…' : ''}"`, 'ok')
+          showTranscriptToast(transcript)
+          // Copy transcript to clipboard so Elad can paste directly into any active Claude Code terminal
+          try {
+            await navigator.clipboard.writeText(transcript)
+            showTerminalPasteToast(transcript)
+          } catch (e) { console.warn('clipboard write failed', e) }
+          addLog('user', transcript, `🎙 Whisper Turbo ${ms}ms · ${(blob.size/1024).toFixed(1)}KB`)
+          $('textIn').value = ''
+          await new Promise(r => setTimeout(r, 600))  // let Elad see the transcript before next stage
+          setStatus('💭 קלוד חושב…', 'sending')
+          // chat directly (don't fire form submit, to avoid double log)
+          try {
+            abortChatController = new AbortController()
+            const cr = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text: transcript, voice: currentVoice, session_id: sessionId }),
+              signal: abortChatController.signal
+            })
+            const cdata = await cr.json()
+            if (!cr.ok) throw new Error(cdata.error || 'chat error')
+            addLog('assistant', cdata.reply_text, `voice=${currentVoice} · זיכרון=${cdata.history_len || 0}`)
+            showCaptions(cdata.reply_text)
+            if (muted) {
+              setStatus('🔇 מושתק — ראה טקסט', 'ok'); clearCaptions()
+            } else if (cdata.audio_url) {
+              const audioResp = await fetch(cdata.audio_url)
+              const aBlob = await audioResp.blob()
+              if (aBlob.size < 200) {
+                setStatus('Gemini במכסה · fallback Web Speech', 'warn')
+                await browserSpeak(cdata.reply_text)
+                clearCaptions()
+              } else {
+                const audioBuffer = await wavBlobToAudioBuffer(aBlob)
+                setStatus('מדבר…', 'speaking')
+                await speakAudioOnHead(audioBuffer)
+                if (speakTimeoutId) clearTimeout(speakTimeoutId)
+                speakTimeoutId = setTimeout(() => { setStatus('מוכן', 'ok'); clearCaptions() }, (audioBuffer.duration * 1000) + 300)
+              }
+            } else {
+              await browserSpeak(cdata.reply_text)
+              clearCaptions()
+            }
+          } catch (e) {
+            if (e.name !== 'AbortError') setStatus('שגיאת שיחה: ' + e.message, 'err')
+          } finally {
+            abortChatController = null
+          }
+        } catch (e) { setStatus('שגיאת תמלול: ' + e.message, 'err'); console.error(e) }
+      }
+      mediaRecorder.start(250)  // flush every 250ms to ensure data is captured even on quick stop
+    })
+
+    // Click on overlay = stop recording (same as mic button)
+    document.addEventListener('click', (e) => {
+      if (recOverlayEl && recOverlayEl.contains(e.target) && recOverlayEl.style.display !== 'none') {
+        // Stop if currently recording
+        const btn = $('micBtn')
+        if (btn.classList.contains('rec')) {
+          setStatus('עוצר הקלטה…', 'sending')
+          btn.disabled = true
+          try { mediaRecorder?.stop() } catch(_) {}
+        }
+      }
+    })
+
+    // Hide overlay when stopping via Esc
+    const _stopPrev = stopEverything
+    window.stopEverything = function() {
+      _stopPrev.apply(this, arguments)
+      if (recOverlayEl && recOverlayEl.style.display !== 'none') showRecOverlay(false)
+      stopWebSpeechLive()
+    }
+
+    init()
+  </script>
+</body>
+</html>

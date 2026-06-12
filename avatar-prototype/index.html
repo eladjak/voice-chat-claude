@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude Avatar — אלעד</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Heebo', system-ui, 'Segoe UI', sans-serif;
+      background: #0b0b0f;
+      color: #fafafa;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .app { width: 100%; max-width: 720px; display: grid; gap: 16px; }
+    h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+    .sub { color: #a1a1aa; font-size: 12px; margin-top: 2px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .stage {
+      background: radial-gradient(130% 80% at 50% 20%, #1a1a22 0%, #0e0e14 60%, #070708 100%);
+      border: 1px solid #27272a; border-radius: 20px;
+      height: 320px; position: relative; overflow: hidden;
+      display: grid; place-items: center;
+    }
+    #tavusFrame { width: 100%; height: 100%; border: 0; display: none; }
+    .face { width: 200px; height: 240px; transition: transform .2s ease; }
+    .face.listening { animation: bob 2.4s ease-in-out infinite; }
+    @keyframes bob { 0%,100%{ transform: translateY(0);} 50%{ transform: translateY(-4px);} }
+    .face.recording { filter: drop-shadow(0 0 24px #e11d7488); }
+
+    .status {
+      position: absolute; top: 12px; right: 12px;
+      font-size: 11px; color: #a1a1aa;
+      background: rgba(0,0,0,.4); padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #27272a;
+      display: flex; align-items: center; gap: 6px;
+      transition: all .25s ease;
+    }
+    .status.ok { color: #10b981; border-color: #065f46; }
+    .status.warn { color: #f59e0b; border-color: #78350f; }
+    .status.err { color: #ef4444; border-color: #7f1d1d; }
+    .status.rec { color: #fafafa; border-color: #e11d74; background: #e11d74; animation: pulse-rec 1.1s ease-in-out infinite; }
+    .status.processing { color: #60a5fa; border-color: #1d4ed8; background: #172554; }
+    .status.sending { color: #a78bfa; border-color: #5b21b6; background: #1e1b4b; }
+    .status.speaking { color: #10b981; border-color: #047857; background: #022c22; }
+    .status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status.rec .dot { animation: blink 0.6s ease-in-out infinite; }
+    .status.processing .dot, .status.sending .dot { animation: spin 1s linear infinite; box-shadow: 0 0 0 2px transparent; }
+    @keyframes pulse-rec { 0%,100%{ box-shadow: 0 0 0 0 rgba(225,29,116,.6);} 50%{ box-shadow: 0 0 0 8px rgba(225,29,116,0);} }
+    @keyframes blink { 0%,100%{ opacity: 1;} 50%{ opacity: 0.3;} }
+    @keyframes spin { 0%{ transform: rotate(0deg);} 100%{ transform: rotate(360deg);} }
+
+    /* Mic button states */
+    .mic-state-badge {
+      font-size: 10px; margin-right: 6px; opacity: 0.9;
+    }
+    .waveform {
+      display: none; position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      gap: 3px; align-items: flex-end; height: 28px;
+    }
+    .waveform.active { display: flex; }
+    .waveform .bar {
+      width: 3px; background: #e11d74; border-radius: 2px;
+      animation: wave 1.1s ease-in-out infinite;
+    }
+    .waveform .bar:nth-child(1){ animation-delay: 0s; } .waveform .bar:nth-child(2){ animation-delay: .1s; }
+    .waveform .bar:nth-child(3){ animation-delay: .2s; } .waveform .bar:nth-child(4){ animation-delay: .3s; }
+    .waveform .bar:nth-child(5){ animation-delay: .4s; } .waveform .bar:nth-child(6){ animation-delay: .5s; }
+    .waveform .bar:nth-child(7){ animation-delay: .4s; } .waveform .bar:nth-child(8){ animation-delay: .3s; }
+    .waveform .bar:nth-child(9){ animation-delay: .2s; }
+    @keyframes wave { 0%,100%{ height: 4px; } 50%{ height: 26px; } }
+
+    /* Voice picker */
+    .voice-picker {
+      display: inline-flex; gap: 4px; padding: 4px; border: 1px solid #27272a;
+      border-radius: 10px; background: #16161d; font-size: 12px;
+    }
+    .voice-picker button {
+      padding: 6px 10px; background: transparent; color: #a1a1aa; border-radius: 6px;
+      font-size: 12px; font-weight: 500;
+    }
+    .voice-picker button.active { background: #e11d74; color: white; }
+    .voice-picker button:hover:not(.active) { background: #27272a; color: #fafafa; }
+
+    .terminal-badge {
+      position: absolute; top: 12px; left: 12px;
+      font-size: 11px; color: #a1a1aa;
+      background: rgba(0,0,0,.4); padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #27272a;
+    }
+    .terminal-badge.connected { color: #10b981; border-color: #065f46; }
+
+    form { display: flex; gap: 8px; }
+    input[type=text] {
+      flex: 1; padding: 14px 16px; background: #16161d;
+      border: 1px solid #27272a; color: #fafafa; border-radius: 12px;
+      font-size: 15px; outline: none; font-family: inherit; direction: rtl;
+    }
+    input[type=text]:focus { border-color: #e11d74; }
+    button {
+      padding: 14px 18px; border-radius: 12px; border: 0;
+      background: #e11d74; color: white; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: transform .08s ease, background .15s ease;
+      font-family: inherit;
+    }
+    button:hover { background: #be185d; }
+    button:active { transform: scale(.97); }
+    button.secondary { background: #27272a; color: #fafafa; }
+    button.secondary:hover { background: #3f3f46; }
+    button.mic.rec { background: #ef4444; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+
+    .log {
+      background: #0e0e14; border: 1px solid #27272a; border-radius: 12px;
+      padding: 12px 14px; font-size: 13px; color: #d4d4d8;
+      min-height: 80px; white-space: pre-wrap; max-height: 240px; overflow-y: auto;
+    }
+    .log .user { color: #60a5fa; font-weight: 600; }
+    .log .terminal { color: #a78bfa; font-weight: 600; }
+    .log .assistant { color: #10b981; font-weight: 600; }
+    .log .meta { color: #71717a; font-size: 11px; }
+    .log > div { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed #27272a; }
+    .log > div:last-child { border-bottom: 0; }
+
+    .toggle-row { font-size: 12px; color: #a1a1aa; }
+    label.toggle {
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      padding: 6px 10px; border: 1px solid #27272a; border-radius: 8px;
+    }
+    label.toggle input { margin: 0; }
+
+    /* Visible keyboard focus ring (a11y) */
+    button:focus-visible, input:focus-visible, select:focus-visible,
+    .voice-picker button:focus-visible { outline: 2px solid #e11d74; outline-offset: 2px; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+    /* Mobile / responsive */
+    @media (max-width: 640px) {
+      body { padding: 12px; }
+      .stage { height: 50vh; min-height: 260px; }
+      form { flex-wrap: wrap; }
+      form input[type=text] { order: -1; flex-basis: 100%; }
+      form button { flex: 1; min-width: 0; padding: 12px 10px; font-size: 13px; }
+      .voice-picker { width: 100%; justify-content: center; flex-wrap: wrap; }
+      h1 { font-size: 16px; }
+    }
+    /* Respect reduced-motion */
+    @media (prefers-reduced-motion: reduce) {
+      .face.listening, .status.rec, .status.rec .dot,
+      .status.processing .dot, .status.sending .dot, .waveform .bar { animation: none !important; }
+      .waveform .bar { height: 14px; }
+      button { transition: none; }
+    }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="row" style="justify-content: space-between;">
+        <div>
+          <h1>Claude Avatar <span style="color:#e11d74">·</span> אלעד</h1>
+          <div class="sub" id="modeLabel">טוען…</div>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="terminalToggle" checked />
+            <span>עקוב אחרי טרמינל Claude Code</span>
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage">
+      <div class="terminal-badge" id="termBadge">טרמינל: ממתין</div>
+      <div class="status" id="status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="statusText">ממתין</span></div>
+      <div class="waveform" id="waveform">
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div>
+      </div>
+      <iframe id="tavusFrame" allow="camera; microphone; autoplay; display-capture"></iframe>
+      <svg class="face" id="face" viewBox="0 0 220 260" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="110" cy="130" rx="86" ry="108" fill="#e8c8a8" stroke="#8a6a48" stroke-width="2"/>
+        <path d="M28 100 Q40 30 110 28 Q180 30 192 100 Q170 60 110 58 Q50 60 28 100 Z" fill="#2b2118"/>
+        <ellipse cx="80"  cy="130" rx="10" ry="7" fill="#fff"/>
+        <ellipse cx="140" cy="130" rx="10" ry="7" fill="#fff"/>
+        <circle cx="80"  cy="131" r="4" fill="#3b2a1a"/>
+        <circle cx="140" cy="131" r="4" fill="#3b2a1a"/>
+        <path d="M66 114 Q80 108 94 115" stroke="#3b2a1a" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M126 115 Q140 108 154 114" stroke="#3b2a1a" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M110 145 L104 178 Q110 184 116 178 Z" fill="#c79d78" opacity=".8"/>
+        <g id="mouth" transform="translate(110 205)">
+          <ellipse id="mouthShape" cx="0" cy="0" rx="28" ry="4" fill="#3b1d1d"/>
+        </g>
+      </svg>
+    </div>
+
+    <form id="chatForm">
+      <button type="button" class="mic" id="micBtn" title="לחץ-לדבר (Whisper)" aria-label="הקלט הודעה קולית">🎙 דבר</button>
+      <input id="textIn" type="text" placeholder="כתוב משהו לקלוד..." autocomplete="off" aria-label="הקלד הודעה לקלוד" />
+      <button type="submit" id="sendBtn" aria-label="שלח הודעה">שלח</button>
+      <button type="button" class="secondary" id="stopBtn" title="עצור דיבור (Esc)" aria-label="עצור דיבור">⏸ עצור</button>
+      <button type="button" class="secondary" id="clearBtn" title="שיחה חדשה — מנקה לוג והיסטוריה" aria-label="שיחה חדשה">נקה</button>
+    </form>
+
+    <div class="row" style="justify-content: space-between; font-size: 12px; color: #a1a1aa;">
+      <div>קול:</div>
+      <div class="voice-picker" id="voicePicker">
+        <button data-voice="Puck" class="active">Puck · שמח</button>
+        <button data-voice="Orus">Orus · סמכותי</button>
+        <button data-voice="Rasalgethi">Rasalgethi · חכם</button>
+        <button data-voice="Algenib">Algenib · צרוד</button>
+        <button data-voice="Zephyr">Zephyr · בהיר ♀</button>
+        <button data-voice="Kore">Kore · יציב ♀</button>
+        <button data-voice="Sulafat">Sulafat · חם ♀</button>
+      </div>
+    </div>
+
+    <div class="log" id="log"></div>
+    <div class="sub" style="text-align:center;opacity:.6">
+      <strong>מצב הקשבה לטרמינל:</strong> כשפעיל, כל תשובה של Claude Code בטרמינל תושמע בקול Charon עם הנפשת פה.
+      <br>נבדק דרך hook ב-<code>~/.claude/settings.json</code>.
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const log = $('log')
+    const statusEl = $('status')
+    const termBadge = $('termBadge')
+    const modeLabel = $('modeLabel')
+    const face = $('face')
+    const mouthShape = $('mouthShape')
+    const tavusFrame = $('tavusFrame')
+    const terminalToggle = $('terminalToggle')
+
+    let audio = null
+    let audioCtx = null
+    let analyser = null
+    let sourceNode = null
+    let rafId = null
+    let useTavus = false
+    let mediaRecorder = null
+    let recordedChunks = []
+    let micStream = null
+
+    // Per-browser session id so the server keeps conversation memory across turns.
+    let sessionId = localStorage.getItem('avatar_session_id')
+    if (!sessionId) {
+      sessionId = (crypto.randomUUID?.() || ('s_' + Date.now() + '_' + Math.random().toString(36).slice(2)))
+      localStorage.setItem('avatar_session_id', sessionId)
+    }
+
+    function addLog(role, text, meta) {
+      const line = document.createElement('div')
+      const labels = { user: 'אתה', terminal: 'טרמינל', assistant: 'קלוד' }
+      line.innerHTML = `<span class="${role}">${labels[role] || role}:</span> ${escapeHtml(text)}` +
+        (meta ? `<div class="meta">${escapeHtml(meta)}</div>` : '')
+      log.appendChild(line)
+      log.scrollTop = log.scrollHeight
+    }
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+    }
+    function setStatus(text, cls = '') {
+      document.getElementById('statusText').textContent = text
+      statusEl.className = 'status ' + cls
+    }
+    function showWaveform(show) {
+      document.getElementById('waveform').classList.toggle('active', Boolean(show))
+    }
+
+    // Audio chimes — subtle feedback cues
+    function playChime(freq = 880, dur = 0.1) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+        if (audioCtx.state === 'suspended') audioCtx.resume()
+        const o = audioCtx.createOscillator()
+        const g = audioCtx.createGain()
+        o.type = 'sine'; o.frequency.value = freq
+        g.gain.setValueAtTime(0, audioCtx.currentTime)
+        g.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 0.01)
+        g.gain.linearRampToValueAtTime(0, audioCtx.currentTime + dur)
+        o.connect(g); g.connect(audioCtx.destination)
+        o.start(); o.stop(audioCtx.currentTime + dur)
+      } catch (_) {}
+    }
+    function flashStage(color) {
+      const stage = document.querySelector('.stage')
+      if (!stage) return
+      const prev = stage.style.boxShadow
+      stage.style.boxShadow = `0 0 0 3px ${color}, 0 0 40px ${color}55 inset`
+      setTimeout(() => { stage.style.boxShadow = prev }, 600)
+    }
+    function showTranscriptToast(text) {
+      let toast = document.getElementById('transcriptToast')
+      if (!toast) {
+        toast = document.createElement('div')
+        toast.id = 'transcriptToast'
+        toast.style.cssText = 'position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:9999;background:#10b981;color:#fff;padding:14px 22px;border-radius:14px;font-size:15px;font-weight:600;max-width:90%;box-shadow:0 8px 32px #10b98166;transition:opacity .3s;direction:rtl;text-align:right;'
+        document.body.appendChild(toast)
+      }
+      toast.innerHTML = `<span style="opacity:.9;font-size:12px">✓ נשלח לקלוד:</span><br>${escapeHtml(text)}`
+      toast.style.opacity = '1'
+      clearTimeout(showTranscriptToast._t)
+      showTranscriptToast._t = setTimeout(() => { toast.style.opacity = '0' }, 3200)
+    }
+
+    // Voice picker state
+    let currentVoice = localStorage.getItem('avatar_voice') || 'Puck'
+    function setVoice(v) {
+      currentVoice = v
+      localStorage.setItem('avatar_voice', v)
+      document.querySelectorAll('#voicePicker button').forEach(b => {
+        b.classList.toggle('active', b.dataset.voice === v)
+      })
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      setVoice(currentVoice)
+      document.querySelectorAll('#voicePicker button').forEach(b => {
+        b.addEventListener('click', () => setVoice(b.dataset.voice))
+      })
+    })
+
+    function attachAnalyser(mediaEl) {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+        if (audioCtx.state === 'suspended') audioCtx.resume()
+        if (sourceNode) { try { sourceNode.disconnect() } catch (_) {} }
+        sourceNode = audioCtx.createMediaElementSource(mediaEl)
+        analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 256
+        sourceNode.connect(analyser)
+        analyser.connect(audioCtx.destination)
+        const buf = new Uint8Array(analyser.frequencyBinCount)
+        const tick = () => {
+          if (!analyser) return
+          analyser.getByteTimeDomainData(buf)
+          let sum = 0
+          for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v }
+          const rms = Math.sqrt(sum / buf.length)
+          const open = Math.min(1, rms * 6)
+          mouthShape.setAttribute('ry', (4 + open * 22).toFixed(1))
+          mouthShape.setAttribute('rx', (28 - open * 6).toFixed(1))
+          rafId = requestAnimationFrame(tick)
+        }
+        cancelAnimationFrame(rafId); tick()
+      } catch (e) { console.warn('analyser failed', e) }
+    }
+    function detachAnalyser() {
+      cancelAnimationFrame(rafId); rafId = null
+      mouthShape.setAttribute('ry', '4'); mouthShape.setAttribute('rx', '28')
+    }
+
+    async function init() {
+      try {
+        const res = await fetch('/api/health')
+        const h = await res.json()
+        useTavus = h.tavus_configured
+        modeLabel.textContent = (useTavus ? 'Tavus CVI' : 'SVG fallback') +
+          ` · voice: ${h.voice} · STT: ${h.stt || 'groq'}`
+        setStatus('מוכן', 'ok')
+
+        if (useTavus) {
+          const tRes = await fetch('/api/tavus/conversation', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({}) })
+          const t = await tRes.json()
+          if (t.enabled && t.conversation_url) {
+            tavusFrame.src = t.conversation_url; tavusFrame.style.display = 'block'
+            face.style.display = 'none'
+          } else { setStatus('tavus failed, fallback SVG', 'warn'); useTavus = false }
+        }
+
+        connectTerminalStream()
+      } catch (e) { setStatus('health check failed', 'err'); console.error(e) }
+    }
+
+    // SSE: receive Claude Code terminal responses
+    let eventSource = null
+    function connectTerminalStream() {
+      if (!terminalToggle.checked) return
+      if (eventSource) try { eventSource.close() } catch(_) {}
+      eventSource = new EventSource('/api/terminal/events')
+      eventSource.onopen = () => { termBadge.textContent = 'טרמינל: מחובר'; termBadge.classList.add('connected') }
+      eventSource.onerror = () => { termBadge.textContent = 'טרמינל: מנותק'; termBadge.classList.remove('connected') }
+      eventSource.addEventListener('assistant-response', async (ev) => {
+        try {
+          const data = JSON.parse(ev.data)
+          const text = data.text || ''
+          const sessionId = (data.session_id || '').slice(0, 8)
+          if (!text) return
+          addLog('terminal', text, `session=${sessionId}`)
+          await speakText(text)
+        } catch (e) { console.warn('sse parse', e) }
+      })
+      eventSource.addEventListener('user-prompt', (ev) => {
+        try {
+          const data = JSON.parse(ev.data)
+          const text = data.text || ''
+          const sessionId = (data.session_id || '').slice(0, 8)
+          if (text) addLog('user', text, `from terminal · ${sessionId}`)
+        } catch(_) {}
+      })
+    }
+    terminalToggle.addEventListener('change', () => {
+      if (!terminalToggle.checked && eventSource) { eventSource.close(); termBadge.textContent = 'טרמינל: כבוי'; termBadge.classList.remove('connected') }
+      else connectTerminalStream()
+    })
+
+    // Browser SpeechSynthesis fallback — free, instant, works offline for Hebrew
+    function browserSpeak(text) {
+      return new Promise((resolve) => {
+        try {
+          const u = new SpeechSynthesisUtterance(text)
+          u.lang = 'he-IL'
+          u.rate = 1.0
+          u.pitch = 1.0
+          // Prefer a Hebrew voice if available
+          const voices = window.speechSynthesis.getVoices()
+          const heVoice = voices.find(v => v.lang === 'he-IL') || voices.find(v => v.lang.startsWith('he'))
+          if (heVoice) u.voice = heVoice
+          u.onstart = () => { setStatus('מדבר (Web Speech)…', 'speaking'); face.classList.add('listening') }
+          u.onend = () => { setStatus('מוכן', 'ok'); face.classList.remove('listening'); resolve() }
+          u.onerror = () => { setStatus('שגיאת Web Speech', 'err'); resolve() }
+          window.speechSynthesis.cancel()
+          window.speechSynthesis.speak(u)
+        } catch (e) { setStatus('שגיאת קול', 'err'); resolve() }
+      })
+    }
+
+    async function speakText(text) {
+      try {
+        setStatus('מכין קול Gemini…', 'sending')
+        const r = await fetch('/api/tts', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ text, voice: currentVoice }) })
+        if (!r.ok) {
+          // Gemini failed — fallback to browser
+          console.warn('Gemini TTS failed', r.status, 'falling back to Web Speech')
+          setStatus('Gemini במכסה · fallback Web Speech', 'warn')
+          return browserSpeak(text)
+        }
+        const blob = await r.blob()
+        if (blob.size < 200) {
+          console.warn('Gemini TTS returned empty; fallback')
+          return browserSpeak(text)
+        }
+        const url = URL.createObjectURL(blob)
+        if (audio) { try { audio.pause() } catch(_) {} }
+        audio = new Audio(url); audio.crossOrigin = 'anonymous'
+        audio.addEventListener('play', () => { setStatus('מדבר (Gemini · ' + currentVoice + ')…', 'speaking'); attachAnalyser(audio) })
+        audio.addEventListener('ended', () => { setStatus('מוכן', 'ok'); detachAnalyser(); URL.revokeObjectURL(url) })
+        await audio.play().catch(err => console.warn('autoplay blocked', err))
+      } catch (e) { console.warn('speak failed', e); return browserSpeak(text) }
+    }
+
+    $('chatForm').addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const text = $('textIn').value.trim()
+      if (!text) return
+      $('textIn').value = ''
+      addLog('user', text)
+      setStatus('שולח לקלוד…', 'sending')
+      try {
+        const r = await fetch('/api/chat', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ text, voice: currentVoice, session_id: sessionId }) })
+        const data = await r.json()
+        if (!r.ok) throw new Error(data.error || 'chat error')
+        addLog('assistant', data.reply_text, `avatar=${data.avatar?.mode} voice=${data.voice || currentVoice} · זיכרון=${data.history_len || 0}`)
+        if (data.audio_url && !useTavus) {
+          // Check if the audio URL actually returns audio (Gemini sometimes returns empty)
+          const head = await fetch(data.audio_url, { method: 'HEAD' })
+          const size = Number(head.headers.get('content-length') || 0)
+          if (size < 200) {
+            setStatus('Gemini במכסה · fallback Web Speech', 'warn')
+            await browserSpeak(data.reply_text)
+          } else {
+            if (audio) { try { audio.pause() } catch(_) {} }
+            audio = new Audio(data.audio_url); audio.crossOrigin = 'anonymous'
+            audio.addEventListener('play', () => { setStatus('מדבר (' + (data.voice || currentVoice) + ')…', 'speaking'); attachAnalyser(audio) })
+            audio.addEventListener('ended', () => { setStatus('מוכן', 'ok'); detachAnalyser() })
+            await audio.play().catch(err => console.warn('autoplay blocked', err))
+          }
+        } else if (!useTavus) {
+          // No audio URL at all — fallback to browser
+          await browserSpeak(data.reply_text)
+        } else setStatus('מוכן', 'ok')
+      } catch (err) { setStatus('שגיאה: ' + err.message, 'err'); addLog('assistant', '(שגיאה: ' + err.message + ')') }
+    })
+
+    $('clearBtn').addEventListener('click', async () => {
+      log.innerHTML = ''
+      try {
+        await fetch('/api/chat/reset', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ session_id: sessionId }) })
+        setStatus('שיחה חדשה — הזיכרון נוקה', 'ok')
+      } catch (_) { setStatus('לוג נוקה (איפוס זיכרון נכשל)', 'warn') }
+    })
+
+    // Stop all speech + cancel ongoing operations
+    let abortChatController = null
+    function stopEverything() {
+      let stopped = []
+      // Stop HTML5 audio (Gemini/ElevenLabs)
+      if (audio) { try { audio.pause(); audio.currentTime = 0; stopped.push('audio'); audio = null } catch(_) {} }
+      // Stop Web Speech synthesis
+      try { if (window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); stopped.push('web-speech') } } catch(_) {}
+      // Stop recording
+      if (mediaRecorder && mediaRecorder.state === 'recording') { try { mediaRecorder.stop(); stopped.push('recording') } catch(_) {} }
+      // Cancel pending chat
+      if (abortChatController) { try { abortChatController.abort(); stopped.push('chat-request'); abortChatController = null } catch(_) {} }
+      detachAnalyser()
+      face.classList.remove('listening', 'recording')
+      showWaveform(false)
+      if (stopped.length) { setStatus('נעצר: ' + stopped.join(', '), 'warn'); addLog('assistant', '⏸ נעצר ידנית', stopped.join(' + ')) }
+      else setStatus('מוכן', 'ok')
+    }
+    $('stopBtn').addEventListener('click', stopEverything)
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopEverything() })
+
+    // MediaRecorder-based mic → server-side Groq Whisper Turbo (Hebrew) with rich state indicators
+    $('micBtn').addEventListener('click', async () => {
+      const btn = $('micBtn')
+      if (btn.classList.contains('rec')) {
+        setStatus('עוצר הקלטה…', 'sending')
+        btn.disabled = true
+        try { mediaRecorder?.stop() } catch(_) {}
+        return
+      }
+      try {
+        setStatus('בודק מיקרופון…', 'processing')
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      } catch (e) {
+        setStatus('אין הרשאה למיקרופון', 'err')
+        alert('אין הרשאה למיקרופון. אפשר בהגדרות הדפדפן.'); console.error(e); return
+      }
+      btn.classList.add('rec'); btn.textContent = '⏹ עצור'
+      face.classList.add('recording')
+      setStatus('מקליט — דבר עכשיו', 'rec')
+      showWaveform(true)
+      recordedChunks = []
+      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm'
+      mediaRecorder = new MediaRecorder(micStream, { mimeType: mime })
+      mediaRecorder.ondataavailable = (ev) => { if (ev.data.size > 0) recordedChunks.push(ev.data) }
+      mediaRecorder.onstop = async () => {
+        btn.classList.remove('rec'); btn.textContent = '🎙 דבר'; btn.disabled = false
+        face.classList.remove('recording')
+        showWaveform(false)
+        try { micStream.getTracks().forEach(t => t.stop()) } catch(_) {}
+        const blob = new Blob(recordedChunks, { type: mime })
+        if (blob.size < 400) { setStatus('הקלטה קצרה מדי — נסה שוב', 'warn'); return }
+        setStatus(`⬆ מעלה הקלטה (${(blob.size/1024).toFixed(0)} KB)…`, 'sending')
+        playChime(880, 0.08)  // audio cue: upload start
+        try {
+          const fd = new FormData()
+          fd.append('audio', blob, 'speech.webm')
+          fd.append('language', 'he')
+          const t0 = performance.now()
+          const r = await fetch('/api/transcribe', { method: 'POST', body: fd })
+          const data = await r.json()
+          const ms = Math.round(performance.now() - t0)
+          if (!r.ok) throw new Error(data.error || 'transcribe error')
+          const transcript = (data.text || '').trim()
+          if (!transcript) {
+            setStatus('❌ לא זוהה טקסט — נסה שוב', 'warn')
+            playChime(220, 0.2); flashStage('#ef4444')
+            return
+          }
+          // BIG visible confirmation of transcription success
+          playChime(1320, 0.06); playChime(1660, 0.08)
+          flashStage('#10b981')
+          setStatus(`✓ תומלל ב-${ms}ms · "${transcript.slice(0, 40)}${transcript.length > 40 ? '…' : ''}"`, 'ok')
+          showTranscriptToast(transcript)
+          addLog('user', transcript, `🎙 Whisper Turbo ${ms}ms · ${(blob.size/1024).toFixed(1)}KB`)
+          $('textIn').value = ''
+          await new Promise(r => setTimeout(r, 600))  // let Elad see the transcript before next stage
+          setStatus('💭 קלוד חושב…', 'sending')
+          // chat directly (don't fire form submit, to avoid double log)
+          try {
+            const cr = await fetch('/api/chat', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ text: transcript, voice: currentVoice, session_id: sessionId }) })
+            const cdata = await cr.json()
+            if (!cr.ok) throw new Error(cdata.error || 'chat error')
+            addLog('assistant', cdata.reply_text, `voice=${currentVoice} · זיכרון=${cdata.history_len || 0}`)
+            if (cdata.audio_url && !useTavus) {
+              if (audio) { try { audio.pause() } catch(_) {} }
+              audio = new Audio(cdata.audio_url); audio.crossOrigin = 'anonymous'
+              audio.addEventListener('play', () => { setStatus('מדבר…', 'speaking'); attachAnalyser(audio) })
+              audio.addEventListener('ended', () => { setStatus('מוכן', 'ok'); detachAnalyser() })
+              await audio.play().catch(err => console.warn('autoplay blocked', err))
+            } else setStatus('מוכן', 'ok')
+          } catch (e) { setStatus('שגיאת שיחה: ' + e.message, 'err') }
+        } catch (e) { setStatus('שגיאת תמלול: ' + e.message, 'err'); console.error(e) }
+      }
+      mediaRecorder.start()
+    })
+
+    init()
+  </script>
+</body>
+</html>

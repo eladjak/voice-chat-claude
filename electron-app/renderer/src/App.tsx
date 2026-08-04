@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useWakeWord, getRecordingStream, stopRecordingStream } from './hooks/useWakeWord'
 
 type AppState = 'idle' | 'recording' | 'transcribing' | 'processing' | 'speaking'
 type View = 'main' | 'settings'
@@ -41,6 +42,7 @@ export default function App() {
   const analyserRef = useRef<AnalyserNode | null>(null)
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
+  const claudeSessionRef = useRef<string | null>(null)
 
   // Load settings on mount
   useEffect(() => {
@@ -65,13 +67,66 @@ export default function App() {
       setResponse((prev) => prev + chunk)
     })
 
+    // New streaming bridge listeners.
+    const unsubStream = window.electronAPI.onClaudeResponse?.(({ id, chunk }) => {
+      if (id !== claudeSessionRef.current) return
+      setResponse((prev) => prev + chunk)
+    })
+
+    const unsubDone = window.electronAPI.onClaudeResponseDone?.(async ({ id, exitCode, error }) => {
+      if (id !== claudeSessionRef.current) return
+      claudeSessionRef.current = null
+      if (exitCode !== 0) {
+        setError(error || `Claude exited with code ${exitCode}`)
+        setState('idle')
+        return
+      }
+      // Pipe the accumulated response text to TTS.
+      try {
+        setState('speaking')
+        // Read from state via a functional capture — we need the latest value.
+        setResponse((finalText) => {
+          window.electronAPI.textToSpeech(finalText).then(playAudio).finally(() => setState('idle'))
+          return finalText
+        })
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'TTS error')
+        setState('idle')
+      }
+    })
+
     return () => {
       unsubStart()
       unsubStop()
       unsubSettings()
       unsubChunk()
+      unsubStream?.()
+      unsubDone?.()
     }
   }, [])
+
+  // Wake-word on a separate low-quality stream. Fires startRecording() when
+  // the phrase "היי קלוד" is detected. The check uses Whisper on the server
+  // side — here we just send the captured utterance blob.
+  useWakeWord({
+    enabled: !!settings?.wakeWordEnabled && state === 'idle',
+    onDetected: () => {
+      // Delay to let the wake-word stream release before we grab the recording stream.
+      setTimeout(() => {
+        if (state === 'idle') startRecording()
+      }, 100)
+    },
+    onCheckUtterance: async (blob: Blob) => {
+      try {
+        const buf = await blob.arrayBuffer()
+        const text = await window.electronAPI.transcribeAudio(buf)
+        const cleaned = text.toLowerCase().replace(/[,!?.'":;\-־]/g, '').trim()
+        return /הי+\s*קלו?א?ד/.test(cleaned) || /hey\s*claude/.test(cleaned) || cleaned.startsWith('קלוד')
+      } catch {
+        return false
+      }
+    },
+  })
 
   const startRecording = useCallback(async () => {
     try {
@@ -79,9 +134,10 @@ export default function App() {
       setTranscript('')
       setResponse('')
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, sampleRate: 16000 },
-      })
+      // Always acquire a FRESH high-quality stream for the user's speech.
+      // This is a *separate* MediaStream from the wake-word stream — the two
+      // never share tracks, which fixes the Feb 2026 mic conflict.
+      const stream = await getRecordingStream()
       streamRef.current = stream
 
       // Setup VAD (Voice Activity Detection)
@@ -167,8 +223,10 @@ export default function App() {
 
     return new Promise<void>((resolve) => {
       mediaRecorderRef.current!.onstop = async () => {
-        // Stop stream tracks
-        streamRef.current?.getTracks().forEach((track) => track.stop())
+        // Release the high-quality stream immediately — wake-word listener
+        // will be free to keep running on its own separate stream.
+        stopRecordingStream(streamRef.current)
+        streamRef.current = null
 
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
         window.electronAPI.recordingStopped()
@@ -186,19 +244,14 @@ export default function App() {
             return
           }
 
-          // Send to Claude Code
+          // Stream to Claude Code via the new bridge. stdout chunks arrive
+          // via the `claude-response` IPC event (wired below in useEffect).
           setState('processing')
-          console.log('Sending to Claude Code:', text)
-          const claudeResponse = await window.electronAPI.sendToClaudeCode(text)
-          console.log('Claude response:', claudeResponse)
-          setResponse(claudeResponse)
-
-          // Speak response
-          setState('speaking')
-          const audioBuffer = await window.electronAPI.textToSpeech(claudeResponse)
-          await playAudio(audioBuffer)
-
-          setState('idle')
+          setResponse('')
+          console.log('Starting Claude Code:', text)
+          claudeSessionRef.current = await window.electronAPI.claudeStart(text)
+          // Done-handling + TTS happens in the effect that listens for
+          // `onClaudeResponseDone`.
         } catch (err) {
           setError(err instanceof Error ? err.message : 'שגיאה')
           setState('idle')
@@ -579,6 +632,13 @@ declare global {
       onShowSettings: (callback: () => void) => () => void
       onClaudeResponseChunk: (callback: (chunk: string) => void) => () => void
       recordingStopped: () => void
+      // Streaming Claude Code bridge (new)
+      claudeStart: (text: string) => Promise<string>
+      claudeCancel: (id: string) => void
+      onClaudeResponse?: (callback: (payload: { id: string; chunk: string }) => void) => () => void
+      onClaudeResponseDone?: (
+        callback: (payload: { id: string; exitCode: number | null; error?: string }) => void
+      ) => () => void
     }
   }
 }

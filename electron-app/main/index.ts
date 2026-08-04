@@ -4,6 +4,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import 'dotenv/config'
 import { startWakeWordListener, stopWakeWordListener, isWakeWordListening } from './wakeWord'
+import { startClaudeCode, cancelClaudeCode, cancelAllClaudeCode } from './claude-code-bridge'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -258,6 +259,17 @@ ipcMain.handle('text-to-speech', async (_, text: string) => {
   }
 })
 
+// --- Claude Code bridge (streaming variant) ---
+ipcMain.handle('claude/start', (event, text: string) => {
+  return startClaudeCode(event.sender, text, {
+    env: settings.anthropicKey ? { ANTHROPIC_API_KEY: settings.anthropicKey } : {},
+  })
+})
+
+ipcMain.on('claude/cancel', (_, id: string) => {
+  cancelClaudeCode(id)
+})
+
 ipcMain.on('recording-stopped', () => {
   isRecording = false
 })
@@ -335,6 +347,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   stopWakeWordListener()
+  cancelAllClaudeCode()
 })
 
 app.on('window-all-closed', () => {

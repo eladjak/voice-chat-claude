@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { transcribeAudio } from '../lib/whisper'
+import { transcribeAudio } from '../lib/whisper-router'
 
 export const transcribeRoute = new Hono()
 
@@ -13,9 +13,11 @@ transcribeRoute.post('/', async (c) => {
     }
 
     const result = await transcribeAudio(audioFile)
+    c.header('X-STT-Provider', result.provider)
     return c.json({
       text: result.text,
       language: result.detectedLanguage,
+      provider: result.provider,
     })
   } catch (error) {
     console.error('Transcription error:', error)

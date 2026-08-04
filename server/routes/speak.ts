@@ -1,55 +1,66 @@
 import { Hono } from 'hono'
-import { textToSpeech, streamTextToSpeech } from '../lib/elevenlabs'
+import { synthesize, synthesizeStream, type TTSProvider } from '../lib/tts-router'
 
 export const speakRoute = new Hono()
 
 speakRoute.post('/', async (c) => {
   try {
-    const body = await c.req.json<{ text: string }>()
+    const body = await c.req.json<{ text: string; provider?: TTSProvider; voice?: string; format?: 'mp3' | 'ogg' }>()
 
     if (!body.text) {
       return c.json({ error: 'No text provided' }, 400)
     }
 
-    const audioBuffer = await textToSpeech(body.text)
+    const result = await synthesize(body.text, {
+      provider: body.provider,
+      voice: body.voice,
+      format: body.format,
+    })
 
-    return new Response(audioBuffer, {
+    return new Response(new Uint8Array(result.audio), {
       headers: {
-        'Content-Type': 'audio/mpeg',
-        'Content-Length': audioBuffer.byteLength.toString(),
+        'Content-Type': result.contentType,
+        'Content-Length': result.audio.byteLength.toString(),
+        'X-TTS-Provider': result.provider,
+        'X-TTS-Voice': result.voice,
       },
     })
   } catch (error) {
     console.error('TTS error:', error)
     return c.json(
       { error: error instanceof Error ? error.message : 'TTS failed' },
-      500
+      500,
     )
   }
 })
 
 speakRoute.post('/stream', async (c) => {
   try {
-    const body = await c.req.json<{ text: string }>()
+    const body = await c.req.json<{ text: string; provider?: TTSProvider; voice?: string; format?: 'mp3' | 'ogg' }>()
 
     if (!body.text) {
       return c.json({ error: 'No text provided' }, 400)
     }
 
-    const audioStream = await streamTextToSpeech(body.text)
+    const { stream, contentType, provider } = await synthesizeStream(body.text, {
+      provider: body.provider,
+      voice: body.voice,
+      format: body.format,
+    })
 
-    return new Response(audioStream, {
+    return new Response(stream, {
       headers: {
-        'Content-Type': 'audio/mpeg',
+        'Content-Type': contentType,
         'Transfer-Encoding': 'chunked',
         'Cache-Control': 'no-cache',
+        'X-TTS-Provider': provider,
       },
     })
   } catch (error) {
     console.error('TTS streaming error:', error)
     return c.json(
       { error: error instanceof Error ? error.message : 'TTS streaming failed' },
-      500
+      500,
     )
   }
 })

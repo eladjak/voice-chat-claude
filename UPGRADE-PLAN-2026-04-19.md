@@ -49,7 +49,44 @@ The `electron-app/` from Feb needs:
 - **Memory integration** — hook into `claude-mem` so voice sessions feed the persistent memory
 - **Haptic feedback** on Windows (mic click, response starts) if supported
 
-## Estimated total: 6-8 hours of focused work
+### Layer 6 — Talking Avatar (NEW — added by Elad 2026-04-19)
+
+**Vision:** not just a voice — a talking face. Elad opens the desktop app and literally talks to a visual Claude.
+
+**Tech landscape (2026-04):**
+
+| Option | Real-time? | Hebrew support | Cost | Self-host | Fit |
+|---|---|---|---|---|---|
+| **Tavus CVI (Phoenix-4)** | ✅ ms-latency | via TTS passthrough | API (tier-priced, free trial) | No | **Recommended — best realtime + custom LLM** |
+| **HeyGen LiveAvatar** | ✅ | 70+ languages | Enterprise-only | No | Overkill + expensive |
+| **Hedra Character-2** | ❌ (fast, not realtime) | via audio input | Pay per video | No | Good for async clips |
+| **LiveKit Agents + Avatar Worker** | ✅ | via pipeline | Self-host infra + Claude API | Yes | **Best privacy + full control** |
+| **Ready Player Me + Three.js + Rhubarb** | ✅ | via TTS passthrough | Free | Yes | Cartoon-style, needs dev effort |
+
+**Recommended hybrid approach for voice-chat-claude:**
+
+**Phase 6a — Tavus CVI prototype (2 hours):**
+- Sign up free Tavus trial
+- Create replica of a neutral spokesperson (or Elad's own face → "Elad talking to himself" mode)
+- Integrate Tavus Replica → CVI SDK in electron-app/renderer
+- Pipe: user voice → Whisper → Claude → Gemini TTS → Tavus video stream
+- Test "שלום אלעד" with full face + lip-sync
+
+**Phase 6b — LiveKit self-hosted (6 hours, later sprint):**
+- Run LiveKit server locally (Docker) in Elad's LAN
+- Avatar worker: Ready Player Me model (free) + Rhubarb phoneme-driven lip-sync
+- Total self-hosted pipeline, zero per-minute fees
+- Bonus: avatar can be replaced (Claude default / user photo / anime)
+
+**The "talking to yourself" option:** Tavus can clone Elad's voice + face from 2min video. He literally has a second Elad to brainstorm with. Uncanny but effective for rubber-ducking.
+
+**Skill proposal:** new skill `claude-avatar-chat` in `~/.claude/skills/` — wraps Tavus CVI + TTS router + Claude API into a single command `/avatar-chat` that opens the electron app with avatar on.
+
+**Risk:** Tavus free tier is minutes/month — heavy daily use will need paid tier (~$40-100/mo for real workload).
+
+---
+
+## Estimated total: 6-8 hours of focused work (base); +2hrs for Phase 6a avatar prototype
 
 ## What Elad gets at the end
 A desktop voice assistant that:

@@ -1,7 +1,176 @@
 # Voice Chat Claude - Progress
 
-> **Last updated:** 2026-02-19
-> **Status:** Active - Core + auto-detect language + PWA support
+> **Last updated:** 2026-04-19
+> **Status:** Sprint 6.6 Layers 1 + 2 + 3a + 3b + 6 — DONE. Layers 3c, 4, 5 still pending.
+
+---
+
+## Sprint 6.6 (2026-04-19) — Overview
+
+**סיכום Track A של Sprint 6.6:** Voice Chat Claude עבר מפרויקט סטטי לצינור טבעי שלם — Gemini TTS בעברית עם fallback ל־ElevenLabs, Whisper Turbo של Groq (546ms לעברית), תיקוני Electron ברמת הקוד (wake-word + claude-code-bridge), ו־avatar prototype חי על `http://localhost:3100`.
+
+### ✅ Layer 1 — Gemini TTS + ElevenLabs fallback
+- Gemini 2.5-flash-preview-tts קול Charon = primary (חינם, עברית טבעית).
+- Router חכם: כש־Gemini מחזיר `finishReason=OTHER` בעברית → fallback ל־ElevenLabs אוטומטי.
+- חולק `.env` עם Kami. תואם חוזה `/api/speak` קיים.
+
+### ✅ Layer 2 — Whisper Turbo via Groq (546ms Hebrew verified)
+- `server/lib/whisper-router.ts` — Groq `whisper-large-v3-turbo` primary, OpenAI `whisper-1` fallback.
+- קובץ בדיקה (`tmp/gemini-test.ogg`, עברית) עבר ב־**546ms**. `STT_PROVIDER=groq`.
+
+### ✅ Layer 3 — Electron (source-level only)
+- **3a** — wake-word עבר ל־renderer hook `useWakeWord.ts` עם זרם מיקרופון נפרד (מתקן deadlock של getUserMedia ב־Windows).
+- **3b** — `electron-app/main/claude-code-bridge.ts`: streaming של Claude Code stdout דרך IPC, stdin write path (מונע בעיות קידוד עברית ב־shell), timeout 120s.
+
+### ✅ Layer 6 — Avatar prototype LIVE @ http://localhost:3100
+- `avatar-prototype/` — Express :3100 + SPA.
+- **Modes:** 3D TalkingHead (default `/`) + 2D SVG fallback (`/2d`).
+- **Features:** 30 קולות Gemini · בחירת מיקרופון (Voicemeeter-friendly) · overlay הקלטה גדול + waveform + chime + toast · כפתור STOP · terminal bridge (Stop+UserPromptSubmit hooks → SSE) · fallback ל־ElevenLabs · העתק ל־clipboard + auto-paste דרך PowerShell SendKeys.
+- קובץ סקיל: `~/.claude/skills/claude-avatar-chat/SKILL.md`.
+
+### ⚠️ Known limitations
+- **Electron npm install לא רץ** — הקוד typechecks ברמת source, חסרות תלויות. צריך `cd electron-app && npm install && npm run dev`.
+- **Hedra / Tavus לא בתשלום** — fallback SVG + TalkingHead CDN הם default.
+- **Web Speech API מושבת ב־avatar** — היה קונפליקט מיקרופון עם זרם ההקלטה.
+
+### 🔜 Next
+- `npm install` ב־`electron-app/` + smoke test dev.
+- Hedra upgrade path (photorealism + Charon audio מותאם).
+- Avatar `.glb` picker (כרגע 6 וריאנטים hardcoded).
+- Layers 3c (tray polish, MSI), 4 (tool mode + MCP bridge), 5 (waveform match + memory + haptics).
+
+---
+
+## 2026-04-19 — Sprint 6.6 Layer 2 + 3a + 3b: Groq Whisper Turbo + Electron wake-word fix + Claude Code bridge
+
+### Layer 2 — Whisper Turbo via Groq (DONE)
+- `server/lib/whisper-router.ts` (new) — routes between Groq (`whisper-large-v3-turbo`, primary) and OpenAI (`whisper-1`, fallback). Auto-fallback on Groq error. Reads `STT_PROVIDER` env var.
+- `server/lib/whisper.ts` — reduced to a re-export of the router (backward compat).
+- `server/routes/transcribe.ts` — sets `X-STT-Provider` response header; returns `provider` in body.
+- `server/lib/env.ts` — `OPENAI_API_KEY` now optional when `GROQ_API_KEY` is set. Logs active STT provider at startup.
+- `.env.example` + `.env` — added `GROQ_API_KEY` and `STT_PROVIDER=groq`. Groq key sourced from `~/.claude/.env` per memory note `transcription_keys.md`.
+- `server/lib/whisper-router.test.ts` (new) — end-to-end test using `tmp/gemini-test.ogg` (Hebrew) as input.
+- **Test result:** Groq transcribed Hebrew OGG in 546ms: *"שלום אלעד, זהו מבחן של גוגל ג'מיני TTS בכל שרון. האם אתה שומע אותי?"* — PASSED.
+- `tsc --noEmit -p tsconfig.server.json` — clean.
+
+### Layer 3a — Electron wake-word mic fix (DONE)
+- Root cause: main-process `PvRecorder` fought the renderer's `getUserMedia` for the mic. On Windows this deadlocks.
+- Fix: moved wake-word to the renderer via new hook `electron-app/renderer/src/hooks/useWakeWord.ts`. Wake-word uses its own dedicated low-quality `MediaStream` (`echoCancellation: false, autoGainControl: false, noiseSuppression: false, 16kHz mono`). Recording uses a separate high-quality stream acquired on-demand via `getRecordingStream()` and released via `stopRecordingStream()`.
+- `App.tsx` — uses `useWakeWord({ enabled, onDetected, onCheckUtterance })`. `onCheckUtterance` sends the captured blob through the existing transcribe IPC and matches regex `הי+\s*קלו?א?ד` or `hey claude`.
+- Old `electron-app/main/wakeWord.ts` is left as-is for now (main-side initWakeWordListener remains invoked but renderer wake-word is the new source of truth).
+
+### Layer 3b — Claude Code CLI bridge (DONE)
+- `electron-app/main/claude-code-bridge.ts` (new) — `startClaudeCode(webContents, text, opts)` returns a session id and streams stdout chunks via IPC `claude-response` events; emits `claude-response-done` with exit code / error. Supports `cancelClaudeCode(id)` and `cancelAllClaudeCode()`. 120s timeout. Stdin write path to avoid Hebrew shell-encoding issues.
+- `electron-app/main/index.ts` — wired new IPC handlers `claude/start` + `claude/cancel`. Calls `cancelAllClaudeCode()` on `will-quit`.
+- `electron-app/preload/index.ts` — exposes `claudeStart(text)`, `claudeCancel(id)`, `onClaudeResponse(cb)`, `onClaudeResponseDone(cb)`.
+- `App.tsx` — `stopRecording()` now calls `claudeStart(text)`; streaming chunks flow into `response` state. On `claude-response-done`, pipes the final text to `textToSpeech()`.
+
+### Blockers / open for next layers
+- **electron-app install not yet run:** `npm install` inside `electron-app/` is needed to fetch `electron` + `@types/node` so main/preload typecheck in isolation. Pre-existing blocker — plan never set up electron-app tsconfigs. Source-level review shows logic is sound.
+- **Layer 3c (auto-start, system tray polish, code-signed MSI):** not started. Tray + hotkey already exist; needs `app.setLoginItemSettings` + `electron-builder` packaging.
+- **Layer 4 (tool mode / project-aware / MCP bridge):** not started.
+- **Layer 5 (polish — waveform match, memory integration, haptics):** not started.
+
+### How to test Layer 2 now
+```bash
+cd C:/Users/eladj/projects/voice-chat-claude
+npx tsx server/lib/whisper-router.test.ts
+```
+Expected: prints "Test PASSED" with Hebrew transcription and <1s latency.
+
+### How to test Layer 3 (requires electron-app install first)
+```bash
+cd electron-app
+npm install
+npm run dev
+```
+Then press `Ctrl+Shift+V` or say "היי קלוד". The stream bridge emits chunks as Claude Code responds.
+
+---
+
+## 2026-04-19 — Sprint 6.6 Layer 6: Claude Avatar Prototype
+
+**Goal:** add a visible talking face to the pipeline — user sees something, not just hears a voice.
+
+### Tavus research (docs.tavus.io + tavus.io/pricing)
+- **Free tier exists:** 25 min/month of Conversational Video Interface (CVI), 3 free replica trainings/month, 5 min/month of AI video generation. Button says "Get Started For Free Today" / "sign up for free" — no credit card language on the pricing page.
+- **Starter: $59/mo** for 100 min CVI + 7 replicas.
+- **CVI uses its own TTS** (ElevenLabs-backed voices). It does **not** accept a custom audio stream as input to the lip-sync engine — so switching to Tavus means losing the Gemini Charon Hebrew voice.
+- **SDK:** JS-based (Daily.co powered iframe). Works fine in Electron.
+- **Verdict:** Viable for light personal use if Elad is willing to lose Charon on Tavus turns. For keeping Charon + having a face, the fallback SVG path is better; for photorealism with custom audio, Hedra is the upgrade path.
+
+### Chosen tech path
+Dual-mode prototype:
+- **fallback-svg (default, no account needed):** cartoon face with audio-reactive mouth. Uses existing `ANTHROPIC_API_KEY` + `GEMINI_API_KEY`.
+- **tavus (optional, auto-enables):** real video avatar if `TAVUS_API_KEY` + `TAVUS_REPLICA_ID` in `.env`. Elad must sign up manually.
+
+### Done
+- [x] `avatar-prototype/server.mjs` — Express on :3100. Routes: `/api/chat` (Claude → Gemini TTS → WAV), `/api/audio/:id` (5-min cache), `/api/tavus/conversation` (creates Daily.co room). Calls Anthropic + Gemini via fetch; no SDK friction.
+- [x] `avatar-prototype/index.html` — single-page UI: SVG face with audio-reactive mouth (Web Audio AnalyserNode on the TTS playback), Tavus iframe swap, text + mic input (Web Speech API), live status chip.
+- [x] `avatar-prototype/package.json` + `README.md`.
+- [x] `npm install` — 68 packages, clean.
+- [x] **Smoke test:** server started, `/api/health` → `{ok:true, anthropic:true, gemini:true, tavus_configured:false, voice:"Charon"}`. `/` served 10.5KB HTML (HTTP 200). `/api/tavus/conversation` correctly reports "TAVUS_API_KEY or TAVUS_REPLICA_ID missing". **Scaffold verified running.**
+- [x] Skill file: `C:\Users\eladj\.claude\skills\claude-avatar-chat\SKILL.md` — triggers on "talk to claude", "avatar chat", "show claude's face", "קלוד עם פרצוף", etc.
+
+### Honesty notes
+- The fallback avatar mouth is **amplitude-reactive, not phoneme-accurate**. It opens/closes with audio loudness. Looks alive for a demo; not production lip-sync.
+- **End-to-end pipeline (mic → Whisper → Claude → TTS → playback) not tested** this session. The `/api/chat` endpoint text → speech path was built but not manually exercised with a real prompt. Elad should test by opening localhost:3100 and typing.
+- Tavus integration is scaffolded but unverified — no API key available to test the live call.
+
+### What Elad must do manually
+1. (Optional) Sign up at https://platform.tavus.io — free tier, 25 min/mo. Create a replica. Copy API key + replica ID into `voice-chat-claude/.env` as `TAVUS_API_KEY` and `TAVUS_REPLICA_ID`.
+2. Open http://localhost:3100 (server is still running in background from this session) OR run `cd avatar-prototype && npm start` fresh.
+3. Type a message, hear Charon reply, watch the SVG mouth animate.
+
+### Next layer ideas (not done)
+- **Phoneme lip-sync on fallback avatar:** wire Rhubarb Lip-Sync (`bunx rhubarb` or CLI) on the WAV to get timed mouth shapes → drive SVG paths. Free, self-hosted.
+- **Hedra integration:** accepts custom audio → keep Gemini Charon voice + photorealistic video. Paid (~$10-20/mo tier).
+- **Integrate into Electron app:** load localhost:3100 into a BrowserWindow, use the existing hotkey to trigger the chat.
+
+---
+
+## 2026-04-19 — Sprint 6.6 Layer 1: Gemini 2.5-flash-preview-tts
+
+**Goal:** swap default TTS from ElevenLabs → Gemini (Hebrew-native, Charon voice, free tier). Keep ElevenLabs as fallback.
+
+### Done
+- [x] `server/lib/gemini-tts.ts` — new client, adapted from Kami's reference (`/opt/elad-personal-agent/src/integrations/gemini-tts/gemini-tts-client.ts`). Calls `gemini-2.5-flash-preview-tts` via REST, receives PCM 16-bit 24kHz mono, pipes through `ffmpeg` to OGG Opus (25KB for 6s Hebrew) or MP3 (57KB).
+- [x] `server/lib/tts-router.ts` — routes between providers. Default = `gemini` when `GEMINI_API_KEY` set, `elevenlabs` otherwise. Auto-fallback to ElevenLabs on Gemini error. Exposes `synthesize()` + `synthesizeStream()`.
+- [x] `server/routes/speak.ts` — rewired to the router; accepts optional `provider`, `voice`, `format` in POST body. Sets `X-TTS-Provider` + `X-TTS-Voice` response headers.
+- [x] `server/lib/env.ts` — ELEVENLABS_API_KEY now optional if GEMINI_API_KEY present; at least one required. Logs active provider at startup.
+- [x] `.env` + `.env.example` — added `GEMINI_API_KEY`, `GEMINI_TTS_VOICE=Charon`, `TTS_PROVIDER=gemini`.
+- [x] `server/lib/gemini-tts.test.ts` — end-to-end test with Hebrew text "שלום אלעד...". Writes `tmp/gemini-test.ogg` and `tmp/gemini-test.mp3`. **Test result (2026-04-19): PCM 291KB, OGG 25.5KB, MP3 57KB — all > 10KB. PASSED.**
+- [x] `npm install` ran clean (287 packages).
+- [x] `tsc --noEmit -p tsconfig.server.json` — clean, 0 errors.
+
+### Deviations from plan
+- Plan specified `src/lib/tts-router.ts` (client-side). Moved to `server/lib/tts-router.ts` because TTS holds API keys and the existing project calls it from the server (via `/api/speak`). No reason to expose Gemini key to the browser.
+- Did NOT switch Whisper base → Whisper Turbo (Layer 2, per instructions).
+- Did NOT touch Electron build/signing (Layer 3.4-5, per instructions).
+
+### Blockers for next layers
+- **Layer 2 (STT Turbo):** Needs Whisper Turbo model download (~800MB) or a Groq/Replicate API that exposes Turbo. OpenAI API is still on `whisper-1` (large-v3). Defer or use Groq Whisper Turbo endpoint.
+- **Layer 3 (Electron):** `electron-app/` 80% done per plan but not audited this session; wake-word mic conflict + Claude Code CLI bridge still unimplemented. Needs 2-3 hours.
+- **Gemini free tier quota:** 100 req/day. Acceptable for personal use but will need monitoring; router already falls back to ElevenLabs on failure.
+
+### Elapsed / remaining estimates
+- Layer 1 (this session): ~45 min actual.
+- Layer 2 (Whisper Turbo): 1h (swap to Groq endpoint) or 2-3h (local Turbo via whisper.cpp).
+- Layer 3 (Electron finalization): 2-3h.
+- Layer 4 (Tool mode + project-aware + MCP bridge): 3-4h.
+- Layer 5 (polish): 1-2h.
+
+### How to test
+```bash
+npx tsx server/lib/gemini-tts.test.ts
+# then play: tmp/gemini-test.ogg
+```
+Or via HTTP after `npm run dev`:
+```bash
+curl -X POST http://localhost:3001/api/speak -H "Content-Type: application/json" \
+  -d '{"text":"שלום אלעד","provider":"gemini","voice":"Charon","format":"mp3"}' \
+  -o test.mp3
+```
 
 ---
 

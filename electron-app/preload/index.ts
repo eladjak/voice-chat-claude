@@ -22,6 +22,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sendToClaudeCode: (text: string) => ipcRenderer.invoke('send-to-claude-code', text),
   textToSpeech: (text: string) => ipcRenderer.invoke('text-to-speech', text),
 
+  // Claude Code streaming bridge (preferred — emits claude-response chunks)
+  claudeStart: (text: string): Promise<string> => ipcRenderer.invoke('claude/start', text),
+  claudeCancel: (id: string) => ipcRenderer.send('claude/cancel', id),
+  onClaudeResponse: (callback: (payload: { id: string; chunk: string }) => void) => {
+    const handler = (_: unknown, payload: { id: string; chunk: string }) => callback(payload)
+    ipcRenderer.on('claude-response', handler)
+    return () => ipcRenderer.removeListener('claude-response', handler)
+  },
+  onClaudeResponseDone: (
+    callback: (payload: { id: string; exitCode: number | null; error?: string }) => void
+  ) => {
+    const handler = (_: unknown, payload: { id: string; exitCode: number | null; error?: string }) =>
+      callback(payload)
+    ipcRenderer.on('claude-response-done', handler)
+    return () => ipcRenderer.removeListener('claude-response-done', handler)
+  },
+
   // Wake word
   getWakeWordStatus: () => ipcRenderer.invoke('get-wake-word-status'),
   toggleWakeWord: (enabled: boolean) => ipcRenderer.invoke('toggle-wake-word', enabled),
